@@ -10,6 +10,8 @@
 
 import { NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
+
+import { logger } from "@/lib/logger";
 import type { ApiErrorCode } from "@/lib/api/errors";
 
 // -----------------------------------------------------------------------------
@@ -69,6 +71,14 @@ export function fail(
   status: number,
   opts: FailOptions = {},
 ): NextResponse<ApiError> {
+  const requestId = opts.requestId ?? randomUUID();
+  // 500 genérico costuma carregar `error.message` do Postgres (tabela, coluna,
+  // constraint). Vai para o log com o requestId; o cliente recebe só o código.
+  if (status === 500 && code === "internal_error") {
+    logger.error("[api] internal_error", { request_id: requestId, message, details: opts.details });
+    message = `Erro interno. Informe o código ${requestId} ao suporte.`;
+    opts = { ...opts, details: undefined };
+  }
   const body: ApiError = {
     error: {
       code,
@@ -78,7 +88,7 @@ export function fail(
   };
 
   const res = NextResponse.json(body, { status, headers: opts.headers });
-  res.headers.set("X-Request-Id", opts.requestId ?? randomUUID());
+  res.headers.set("X-Request-Id", requestId);
   return res;
 }
 
