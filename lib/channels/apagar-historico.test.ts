@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { apagarHistoricoDoCanal, contarNegociosDoCanal } from "./apagar-historico";
+import { apagarHistoricoDoCanal, contarNegociosDoCanal, idsDeCardsSemConversa } from "./apagar-historico";
 
 type Chamada = {
   tabela: string;
@@ -125,5 +125,65 @@ describe("apagarHistoricoDoCanal", () => {
       "messages",
       "voice_calls",
     ]);
+  });
+});
+
+/**
+ * Banco de mentira para os cards sem conversa: lead-a nasceu de conv-viva (existe);
+ * lead-b de conv-sumida, contato sem conversa nenhuma (órfão); lead-c de
+ * conv-mesclada, que sumiu mas o contato ainda tem outra conversa (não é órfão).
+ */
+function fakeOrfaos() {
+  const nascimentos = [
+    { lead_id: "lead-a", source_id: "conv-viva" },
+    { lead_id: "lead-b", source_id: "conv-sumida" },
+    { lead_id: "lead-c", source_id: "conv-mesclada" },
+  ];
+  const conversas = [{ id: "conv-viva", contact_id: "ct-a" }, { id: "conv-sobrevivente", contact_id: "ct-c" }];
+  const leads = [
+    { id: "lead-a", contact_id: "ct-a" },
+    { id: "lead-b", contact_id: "ct-b" },
+    { id: "lead-c", contact_id: "ct-c" },
+  ];
+  const orgs: string[] = [];
+  const admin = {
+    from(tabela: string) {
+      const filtro: { col?: string; vals?: unknown[] } = {};
+      const q = {
+        select: () => q,
+        order: () => q,
+        range: () => q,
+        eq(col: string, val: string) {
+          if (col === "organization_id") orgs.push(val);
+          return q;
+        },
+        in(col: string, vals: unknown[]) {
+          if (col !== "source_module") Object.assign(filtro, { col, vals });
+          return q;
+        },
+        then(res: (v: unknown) => void) {
+          if (tabela === "crm_lead_activities") return res({ data: nascimentos, error: null });
+          if (tabela === "conversations") {
+            const linhas = conversas.filter((c) =>
+              filtro.vals!.includes(filtro.col === "id" ? c.id : c.contact_id),
+            );
+            return res({ data: linhas, error: null });
+          }
+          // crm_leads: por id, ou descendentes (nenhum aqui)
+          if (filtro.col === "id") return res({ data: leads.filter((l) => filtro.vals!.includes(l.id)), error: null });
+          return res({ data: [], error: null });
+        },
+      };
+      return q;
+    },
+  };
+  return { admin: admin as never, orgs };
+}
+
+describe("idsDeCardsSemConversa", () => {
+  it("pega só o card cuja conversa sumiu E cujo contato não tem outra conversa", async () => {
+    const { admin, orgs } = fakeOrfaos();
+    expect(await idsDeCardsSemConversa(admin, "org-1")).toEqual(["lead-b"]);
+    expect(new Set(orgs)).toEqual(new Set(["org-1"]));
   });
 });

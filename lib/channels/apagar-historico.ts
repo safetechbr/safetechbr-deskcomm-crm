@@ -73,10 +73,15 @@ async function idsDosNegociosDoCanal(admin: SupabaseClient, orgId: string, conve
     if (error) throw new Error(`Não foi possível ler crm_lead_activities: ${error.message}`);
     for (const r of (data ?? []) as { lead_id: string }[]) negocios.add(r.lead_id);
   }
-  // Descendentes também são do canal: a retomada de um perdido
-  // (`retomado_de_lead_id`) e a cópia de quando o card trocou de funil ainda
-  // aberto, que só guarda a origem em `source_metadata.clonado_de`
-  // (`lib/leads/clonar-para-funil.ts`).
+  return comDescendentes(admin, orgId, negocios);
+}
+
+/**
+ * Descendentes também contam: a retomada de um perdido (`retomado_de_lead_id`)
+ * e a cópia de quando o card trocou de funil ainda aberto, que só guarda a
+ * origem em `source_metadata.clonado_de` (`lib/leads/clonar-para-funil.ts`).
+ */
+async function comDescendentes(admin: SupabaseClient, orgId: string, negocios: Set<string>) {
   const ligacoes = ["retomado_de_lead_id", "source_metadata->clonado_de->>lead_id"];
   let fronteira = [...negocios];
   while (fronteira.length) {
@@ -98,6 +103,81 @@ async function idsDosNegociosDoCanal(admin: SupabaseClient, orgId: string, conve
     fronteira = novos;
   }
   return [...negocios];
+}
+
+/**
+ * Cards que nasceram de conversa de canal e ficaram SEM conversa nenhuma: a de
+ * origem não existe mais e o contato do card não tem outra. É a sobra de canal
+ * excluído antes de a exclusão levar os cards junto (ou com só "Excluir
+ * conversas" marcado). A segunda condição protege a conversa MESCLADA na
+ * deduplicação: a de origem some, mas o contato continua com a sobrevivente.
+ */
+export async function idsDeCardsSemConversa(admin: SupabaseClient, orgId: string) {
+  const nascimentos: { lead_id: string; source_id: string }[] = [];
+  for (let de = 0; ; de += PAGINA) {
+    const { data, error } = await admin
+      .from("crm_lead_activities")
+      .select("lead_id, source_id")
+      .eq("organization_id", orgId)
+      .eq("type", "lead_created")
+      .in("source_module", ["canal.ingest", "waha.ingest"])
+      .order("id")
+      .range(de, de + PAGINA - 1);
+    if (error) throw new Error(`Não foi possível ler crm_lead_activities: ${error.message}`);
+    nascimentos.push(...((data ?? []) as { lead_id: string; source_id: string }[]));
+    if ((data?.length ?? 0) < PAGINA) break;
+  }
+
+  const vivas = new Set<string>();
+  for (const lote of emLotes([...new Set(nascimentos.map((n) => n.source_id))])) {
+    const { data, error } = await admin
+      .from("conversations")
+      .select("id")
+      .eq("organization_id", orgId)
+      .in("id", lote);
+    if (error) throw new Error(`Não foi possível ler conversations: ${error.message}`);
+    for (const r of (data ?? []) as { id: string }[]) vivas.add(r.id);
+  }
+  const candidatos = [...new Set(nascimentos.filter((n) => !vivas.has(n.source_id)).map((n) => n.lead_id))];
+
+  const orfaos = new Set<string>();
+  for (const lote of emLotes(candidatos)) {
+    const { data: leads, error } = await admin
+      .from("crm_leads")
+      .select("id, contact_id")
+      .eq("organization_id", orgId)
+      .in("id", lote);
+    if (error) throw new Error(`Não foi possível ler crm_leads: ${error.message}`);
+    const linhas = (leads ?? []) as { id: string; contact_id: string | null }[];
+    const contatos = [...new Set(linhas.map((l) => l.contact_id).filter((c): c is string => !!c))];
+    const comConversa = new Set<string>();
+    if (contatos.length) {
+      const { data, error: e } = await admin
+        .from("conversations")
+        .select("contact_id")
+        .eq("organization_id", orgId)
+        .in("contact_id", contatos);
+      if (e) throw new Error(`Não foi possível ler conversations: ${e.message}`);
+      for (const r of (data ?? []) as { contact_id: string }[]) comConversa.add(r.contact_id);
+    }
+    for (const l of linhas) if (!l.contact_id || !comConversa.has(l.contact_id)) orfaos.add(l.id);
+  }
+  return comDescendentes(admin, orgId, orfaos);
+}
+
+/** Apaga cards por id, sempre filtrando a organização. */
+export async function apagarCards(admin: SupabaseClient, orgId: string, ids: string[]) {
+  let total = 0;
+  for (const lote of emLotes(ids)) {
+    const { count, error } = await admin
+      .from("crm_leads")
+      .delete({ count: "exact" })
+      .eq("organization_id", orgId)
+      .in("id", lote);
+    if (error) throw new Error(`Não foi possível apagar crm_leads: ${error.message}`);
+    total += count ?? 0;
+  }
+  return total;
 }
 
 /**
@@ -131,16 +211,7 @@ export async function apagarHistoricoDoCanal(
     ? await idsDosNegociosDoCanal(admin, orgId, conversasDoCanal)
     : [];
 
-  let negocios = 0;
-  for (const lote of emLotes(idsDosNegocios)) {
-    const { count, error } = await admin
-      .from("crm_leads")
-      .delete({ count: "exact" })
-      .eq("organization_id", orgId)
-      .in("id", lote);
-    if (error) throw new Error(`Não foi possível apagar crm_leads: ${error.message}`);
-    negocios += count ?? 0;
-  }
+  const negocios = await apagarCards(admin, orgId, idsDosNegocios);
 
   const apagar = async (tabela: "messages" | "voice_calls" | "conversations") => {
     const { count, error } = await admin

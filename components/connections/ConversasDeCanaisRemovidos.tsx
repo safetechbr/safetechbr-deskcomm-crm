@@ -22,6 +22,7 @@ interface Previa {
   canais: CanalRemovidoComSobra[];
   total_conversas: number;
   total_mensagens: number;
+  cards_sem_conversa: number;
 }
 
 const CHAVE = ["conversas-de-canais-removidos"];
@@ -43,16 +44,17 @@ export function ConversasDeCanaisRemovidos() {
     retry: false,
   });
 
-  if (!data || data.total_conversas === 0) return null;
+  if (!data || (data.total_conversas === 0 && data.cards_sem_conversa === 0)) return null;
 
   const apagar = async () => {
     setApagando(true);
     try {
       await apiClient.delete("/api/v1/channel-sessions/conversas-removidas", { confirmar: true });
-      toast.success(t("Conversas dos canais removidos excluídas."));
+      toast.success(t("Sobras dos canais removidos excluídas."));
       setAberto(false);
       void qc.invalidateQueries({ queryKey: CHAVE });
       void qc.invalidateQueries({ queryKey: ["conversations"] });
+      void qc.invalidateQueries({ queryKey: ["leads"] });
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : t("Não foi possível excluir as conversas."));
     } finally {
@@ -60,13 +62,20 @@ export function ConversasDeCanaisRemovidos() {
     }
   };
 
-  const resumo = `${data.total_conversas} ${data.total_conversas === 1 ? t("conversa") : t("conversas")}`;
+  const resumo = [
+    data.total_conversas > 0 &&
+      `${data.total_conversas} ${data.total_conversas === 1 ? t("conversa") : t("conversas")}`,
+    data.cards_sem_conversa > 0 &&
+      `${data.cards_sem_conversa} ${data.cards_sem_conversa === 1 ? t("card do funil") : t("cards do funil")}`,
+  ]
+    .filter(Boolean)
+    .join(` ${t("e")} `);
 
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4">
         <div className="min-w-0">
-          <p className="text-sm font-medium text-foreground">{t("Conversas de canais que já foram removidos")}</p>
+          <p className="text-sm font-medium text-foreground">{t("Sobras de canais que já foram removidos")}</p>
           <p className="text-xs text-muted-foreground">
             {`${resumo} ${t("sobraram de canais excluídos e não servem mais.")}`}
           </p>
@@ -80,7 +89,7 @@ export function ConversasDeCanaisRemovidos() {
       <Dialog open={aberto} onOpenChange={(o) => !o && !apagando && setAberto(false)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>{t("Excluir conversas de canais removidos?")}</DialogTitle>
+            <DialogTitle>{t("Excluir sobras de canais removidos?")}</DialogTitle>
             <DialogDescription asChild>
               <div className="space-y-2">
                 <p>{t("Só entram canais já excluídos. Canais ativos, pausados ou desconectados não são tocados.")}</p>
@@ -90,6 +99,11 @@ export function ConversasDeCanaisRemovidos() {
                       {`${c.nome} (${c.provider}): ${c.conversas} ${c.conversas === 1 ? t("conversa") : t("conversas")}, ${c.mensagens} ${c.mensagens === 1 ? t("mensagem") : t("mensagens")}`}
                     </li>
                   ))}
+                  {data.cards_sem_conversa > 0 && (
+                    <li>
+                      {`${data.cards_sem_conversa} ${data.cards_sem_conversa === 1 ? t("card do funil") : t("cards do funil")} ${t("cuja conversa já foi excluída (o contato não tem outra conversa)")}`}
+                    </li>
+                  )}
                 </ul>
                 <p className="font-medium text-foreground">{t("Isso não pode ser desfeito.")}</p>
               </div>
