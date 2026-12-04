@@ -94,6 +94,14 @@ correspondentes localizados no repo):
   mídia via Storage, anti-banimento (throttle + jitter + janela de horário), STOP detection.
 - **CRM & pedidos** — kanban com vocabulário configurável por nicho (fractional indexing),
   customer 360, contatos, tags, Nuvemshop.
+- **Lista do funil com filtros e visões salvas** (2026-12-03) — a aba Lista filtra por
+  responsável, status, canal, etiqueta, valor, tempo parado e atrasados, e ordena por coluna,
+  sempre no funil inteiro; tudo vive no endereço. Visões pessoais (até 20 por funil) guardam
+  filtros e ordem: `crm_saved_views` (migration 9705, RLS só do dono), rota
+  `/api/v1/pipelines/[id]/saved-views`, menu "Visões". Prova de tela:
+  `tests/e2e/lista-do-funil-visoes.spec.ts`. Limite conhecido: em funis de milhares de
+  negócios, cada filtro ou ordem novos custa alguns segundos (RLS por linha; spec própria
+  pendente). Spec: `referencias/m-auto/.specs/features/crm-visoes-salvas/`.
 - **IA nativa** — agentes com RAG por tenant (pgvector), sentiment, handoff IA→humano,
   budget por org, MCP server interno.
 - **LGPD** — export e redact via workers, anonimização em cascata, consentimento auditado.

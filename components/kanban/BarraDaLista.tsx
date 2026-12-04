@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import { OwnerBadge } from "@/components/kanban/OwnerBadge";
 import { PontoDaEtiqueta } from "@/components/tags/PontoDaEtiqueta";
@@ -38,6 +38,8 @@ interface Props {
   /** A URL trazia um filtro inválido: o que foi ignorado, para a tela dizer. */
   recusa: { parametro: string; mensagem: string } | null;
   onLimpar: () => void;
+  /** O menu de visões salvas (opcional): mora na mesma linha de controles. */
+  visoes?: ReactNode;
 }
 
 const STATUS = [
@@ -66,7 +68,7 @@ const DIAS_PARADO = [7, 15, 30, 60, 90] as const;
  * aceita). Não entram porque dependem de listar os motivos do funil, que o quadro
  * tira dos cards já lidos.
  */
-export function BarraDaLista({ filtros, onChange, settings, moeda, recusa, onLimpar }: Props) {
+export function BarraDaLista({ filtros, onChange, settings, moeda, recusa, onLimpar, visoes }: Props) {
   const t = useT();
   const user = useUser();
   const { data: members } = useAssignableMembers(true);
@@ -455,6 +457,8 @@ export function BarraDaLista({ filtros, onChange, settings, moeda, recusa, onLim
           />
           {t("Apenas atrasados")}
         </label>
+
+        {visoes}
 
         {ativos > 0 ? (
           <Button variant="ghost" size="sm" onClick={onLimpar} data-testid="lista-limpar-filtros">

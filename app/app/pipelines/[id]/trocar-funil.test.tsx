@@ -65,6 +65,12 @@ vi.mock("@/hooks/auth/AuthProvider", () => ({
 vi.mock("@/hooks/inbox/useAssignableMembers", () => ({
   useAssignableMembers: () => ({ data: [] }),
 }));
+vi.mock("@/hooks/kanban/useVisoesSalvas", () => ({
+  useVisoesSalvas: () => ({ data: [] }),
+  useSalvarVisao: () => ({ mutate: vi.fn(), isPending: false }),
+  useRenomearVisao: () => ({ mutate: vi.fn() }),
+  useApagarVisao: () => ({ mutate: vi.fn() }),
+}));
 vi.mock("@/hooks/kanban/useAssignableAgents", () => ({
   useAssignableAgents: () => ({ data: [] }),
 }));

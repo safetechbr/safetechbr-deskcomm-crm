@@ -68242,6 +68242,88 @@ grant  execute on function public.tags_da_conversa(public.crm_leads) to authenti
 
 notify pgrst, 'reload schema';
 
+-- ---- visões salvas da Lista do funil (migration 9705) ----
+create table if not exists public.crm_saved_views (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  pipeline_id uuid not null references public.crm_pipelines(id) on delete cascade,
+  owner_user_id uuid not null references auth.users(id) on delete cascade,
+  name text not null,
+  definition jsonb not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint crm_saved_views_name_valido check (name = btrim(name) and char_length(name) between 1 and 80),
+  constraint crm_saved_views_definition_objeto check (jsonb_typeof(definition) = 'object')
+);
+
+-- Nome único por pessoa e funil, sem diferenciar maiúscula (a rota devolve 409).
+create unique index if not exists crm_saved_views_nome_unico
+  on public.crm_saved_views (organization_id, pipeline_id, owner_user_id, lower(name));
+-- O menu lista as visões da pessoa naquele funil.
+create index if not exists crm_saved_views_dono_idx
+  on public.crm_saved_views (organization_id, pipeline_id, owner_user_id);
+
+alter table public.crm_saved_views enable row level security;
+
+-- Por comando, nunca FOR ALL. Dono = quem chama: ninguém lê, altera ou apaga a
+-- visão de outra pessoa, nem manager (compartilhar com a equipe é outra decisão).
+-- O funil tem de ser da MESMA organização, senão a visão apontaria para fora.
+drop policy if exists crm_saved_views_select on public.crm_saved_views;
+create policy crm_saved_views_select on public.crm_saved_views
+  for select using (
+    owner_user_id = (select auth.uid())
+    and organization_id in (select public.fn_user_org_ids())
+  );
+
+drop policy if exists crm_saved_views_insert on public.crm_saved_views;
+create policy crm_saved_views_insert on public.crm_saved_views
+  for insert with check (
+    owner_user_id = (select auth.uid())
+    and organization_id in (select public.fn_user_org_ids())
+    and exists (
+      select 1 from public.crm_pipelines p
+       where p.id = crm_saved_views.pipeline_id
+         and p.organization_id = crm_saved_views.organization_id
+    )
+  );
+
+drop policy if exists crm_saved_views_update on public.crm_saved_views;
+create policy crm_saved_views_update on public.crm_saved_views
+  for update using (
+    owner_user_id = (select auth.uid())
+    and organization_id in (select public.fn_user_org_ids())
+  )
+  with check (
+    owner_user_id = (select auth.uid())
+    and organization_id in (select public.fn_user_org_ids())
+    and exists (
+      select 1 from public.crm_pipelines p
+       where p.id = crm_saved_views.pipeline_id
+         and p.organization_id = crm_saved_views.organization_id
+    )
+  );
+
+drop policy if exists crm_saved_views_delete on public.crm_saved_views;
+create policy crm_saved_views_delete on public.crm_saved_views
+  for delete using (
+    owner_user_id = (select auth.uid())
+    and organization_id in (select public.fn_user_org_ids())
+  );
+
+revoke all on public.crm_saved_views from public, anon;
+grant select, insert, update, delete on public.crm_saved_views to authenticated;
+grant all on public.crm_saved_views to service_role;
+
+drop trigger if exists trg_crm_saved_views_updated_at on public.crm_saved_views;
+create trigger trg_crm_saved_views_updated_at
+  before update on public.crm_saved_views
+  for each row execute function public.fn_set_updated_at();
+
+comment on table public.crm_saved_views is
+  'Visões salvas da Lista do funil: filtros e ordem de UMA pessoa em UM funil. definition guarda ids (nunca rótulos), validada por FiltrosDaListaSchema na gravação e na leitura. Pessoal: RLS por dono. Migration 9705.';
+
+notify pgrst, 'reload schema';
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria

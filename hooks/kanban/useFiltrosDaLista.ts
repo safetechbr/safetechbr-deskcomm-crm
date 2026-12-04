@@ -53,6 +53,12 @@ export function useFiltrosDaLista() {
     [escrever, leitura.filtros],
   );
   const limpar = useCallback(() => escrever({}, null), [escrever]);
+  // Filtros E ordem numa escrita só (abrir uma visão salva): duas escritas seguidas
+  // fariam a segunda ler o estado da URL ANTES da primeira.
+  const aplicar = useCallback(
+    (filtros: FiltrosDaLista, ordem: OrdemDaLista | null) => escrever(filtros, ordem),
+    [escrever],
+  );
 
   return {
     filtros: leitura.filtros,
@@ -61,5 +67,6 @@ export function useFiltrosDaLista() {
     setFiltros,
     setOrdem,
     limpar,
+    aplicar,
   };
 }

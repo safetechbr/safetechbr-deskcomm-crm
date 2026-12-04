@@ -23317,6 +23317,20 @@ export const DICIONARIO: Traducoes = {
   "Nenhum negócio com estes filtros.": { es: "Ningún negocio con estos filtros." },
   "Na etapa há": { es: "En la etapa hace" },
   "{n} d": { es: "{n} d" },
+  "Parado na etapa": { es: "Detenido en la etapa" },
+  "Motivo de perda": { es: "Motivo de pérdida" },
+  "Categoria de perda": { es: "Categoría de pérdida" },
+  "Visões": { es: "Vistas" },
+  "Você ainda não salvou nenhuma visão neste funil.": { es: "Aún no guardaste ninguna vista en este embudo." },
+  "Novo nome da visão": { es: "Nuevo nombre de la vista" },
+  "Nome da visão": { es: "Nombre de la vista" },
+  "Salvar filtros atuais": { es: "Guardar filtros actuales" },
+  "Você já tem 20 visões neste funil. Apague uma para salvar outra.": { es: "Ya tienes 20 vistas en este embudo. Borra una para guardar otra." },
+  "Escolha algum filtro ou ordem para poder salvar.": { es: "Elige algún filtro u orden para poder guardar." },
+  "A visão abriu sem": { es: "La vista se abrió sin" },
+  "esse critério não existe mais. O resto dos filtros foi aplicado.": { es: "ese criterio ya no existe. El resto de los filtros se aplicó." },
+  "Apagar a visão": { es: "Borrar la vista" },
+  "Só a visão salva é apagada, não os negócios. Não há como desfazer.": { es: "Solo se borra la vista guardada, no los negocios. No se puede deshacer." },
 };
 
 /**

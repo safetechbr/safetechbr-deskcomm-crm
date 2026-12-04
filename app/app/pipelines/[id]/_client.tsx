@@ -25,6 +25,7 @@ import { KanbanBoard } from "@/components/kanban/KanbanBoard";
 import { CalendarioDoFunil } from "@/components/kanban/CalendarioDoFunil";
 import { ListaDoFunil } from "@/components/kanban/ListaDoFunil";
 import { BarraDaLista } from "@/components/kanban/BarraDaLista";
+import { MenuDeVisoes } from "@/components/kanban/MenuDeVisoes";
 import { useMoedaDaOrgAtiva } from "@/hooks/auth/AuthProvider";
 import { useFiltrosDaLista } from "@/hooks/kanban/useFiltrosDaLista";
 import { FilterBar } from "@/components/kanban/FilterBar";
@@ -398,6 +399,14 @@ export function PipelinePageClient({
           moeda={moedaDaOrg}
           recusa={lista.recusa}
           onLimpar={lista.limpar}
+          visoes={
+            <MenuDeVisoes
+              pipelineId={pipelineId}
+              filtros={lista.filtros}
+              ordem={lista.ordem}
+              onAplicar={lista.aplicar}
+            />
+          }
         />
       ) : (
         <FilterBar
