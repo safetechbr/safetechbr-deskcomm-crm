@@ -46,3 +46,29 @@ describe("encryptRuleActionSecrets desce nas opções do ai_decide", () => {
     expect(await encryptRuleActionSecrets(adminComCifra(false), [aiDecideComWebhook()])).toBeNull();
   });
 });
+
+describe("encryptRuleActionSecrets desce nos caminhos do Se/Senão", () => {
+  const seSenao = () => ({
+    type: "condicional",
+    config: {
+      conditions: [],
+      entao: [{ type: "call_webhook", config: { url: "https://erp.test/hook", secret: SEGREDO } }],
+      senao: [{ type: "add_tag", config: { tags: ["frio"] } }],
+    },
+  });
+
+  it("o segredo de dentro do caminho sai cifrado e o texto aberto não sobra", async () => {
+    const out = await encryptRuleActionSecrets(adminComCifra(), [seSenao()]);
+
+    expect(out).not.toBeNull();
+    expect(JSON.stringify(out)).not.toContain(SEGREDO);
+    const cfg = out![0]!.config as { entao: Array<{ config: unknown }>; senao: Array<{ config: unknown }>; conditions: unknown };
+    expect(cfg.entao[0]!.config).toEqual({ url: "https://erp.test/hook", secret_enc: "c1f7a00" });
+    expect(cfg.senao[0]!.config).toEqual({ tags: ["frio"] });
+    expect(cfg.conditions).toEqual([]);
+  });
+
+  it("sem a chave de cifra recusa a regra inteira", async () => {
+    expect(await encryptRuleActionSecrets(adminComCifra(false), [seSenao()])).toBeNull();
+  });
+});

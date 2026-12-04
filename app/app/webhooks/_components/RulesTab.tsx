@@ -1,6 +1,7 @@
 "use client";
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
 
@@ -69,7 +70,14 @@ export function RulesTab() {
     setEditorOpen(true);
   };
 
+  const router = useRouter();
   const openEdit = (rule: AutomationRuleRow) => {
+    // O Se/Senão só se edita no designer: o formulário em lista não o conhece e
+    // salvar por ele perderia os dois caminhos.
+    if (rule.actions.some((a) => a.type === "condicional")) {
+      router.push(`/app/webhooks/automacoes/${rule.id}`);
+      return;
+    }
     setEditing(rule);
     setEditorOpen(true);
   };
@@ -93,7 +101,27 @@ export function RulesTab() {
           </CardHeader>
           <CardContent className="space-y-4 text-center">
             <p className="text-sm text-muted-foreground">
+              {t("Uma automação faz o trabalho repetido por você: quando algo acontece, ela age sozinha.")}
+            </p>
+            <ul className="space-y-1 text-left text-sm text-muted-foreground" data-testid="empty-passos">
+              <li>
+                <span className="font-medium text-text">{t("Quando")}</span>
+                {` — ${t("o que dispara: um contato novo, um lead que mudou de etapa…")}`}
+              </li>
+              <li>
+                <span className="font-medium text-text">{t("Se")}</span>
+                {` — ${t("um filtro opcional, para agir só em certos casos.")}`}
+              </li>
+              <li>
+                <span className="font-medium text-text">{t("Então")}</span>
+                {` — ${t("o que fazer: mandar mensagem, adicionar tag, criar tarefa…")}`}
+              </li>
+            </ul>
+            <p className="text-sm text-muted-foreground">
               {t("Ex.: quando entrar um contato novo, enviar uma mensagem de boas-vindas.")}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {t("Ela nasce pausada: você liga quando estiver pronto. Para seguir caminhos diferentes, use um Se / Senão no designer.")}
             </p>
             <Button onClick={openCreate}>
               <Plus /> {t("Nova automação")}

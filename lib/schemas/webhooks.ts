@@ -9,7 +9,7 @@
 import { z } from "zod";
 import { webhookFormFieldsSchema } from "@/lib/webhooks/formulario";
 
-import { conditionsSchema } from "@/lib/automation/conditions";
+import { conditionsSchema, contarCondicoes } from "@/lib/automation/conditions";
 import {
   GATILHO_DE_DATA_DO_FUNIL,
   configDoGatilhoDeData,
@@ -148,6 +148,9 @@ export const ACOES_QUE_REGRAVAM_O_LEAD = ["assign_owner", "create_or_move_lead"]
 export const MENSAGEM_DO_LACO_DE_LEAD =
   "Neste gatilho a automação não pode atribuir responsável nem mover o lead: a própria mudança dispararia a automação de novo, sem fim.";
 
+/** O tipo da ação "Se / Senão": desvia a regra por duas listas de ações (spec crm-automacao-fluxos, P2). */
+export const ACAO_CONDICIONAL = "condicional";
+
 /**
  * Os tipos de ação que uma regra declara, DESCOBRINDO os que estão DENTRO de
  * um `ai_decide` (#1970).
@@ -163,6 +166,13 @@ export const MENSAGEM_DO_LACO_DE_LEAD =
 function tiposDeAcao(actions: readonly { type: string; config?: Record<string, unknown> }[] | undefined): string[] {
   const tipos: string[] = [];
   for (const a of actions ?? []) {
+    if (a.type === ACAO_CONDICIONAL) {
+      const ramos = a.config as { entao?: unknown; senao?: unknown } | undefined;
+      for (const ramo of [ramos?.entao, ramos?.senao]) {
+        if (Array.isArray(ramo)) tipos.push(...tiposDeAcao(ramo as Array<{ type: string; config?: Record<string, unknown> }>));
+      }
+      continue;
+    }
     if (a.type === "ai_decide") {
       const opcoes = Array.isArray(a.config?.opcoes) ? (a.config.opcoes as Array<{ acao?: { type?: unknown } }>) : [];
       for (const opcao of opcoes) {
@@ -263,6 +273,13 @@ export const configDoAtribuirSchema = z.discriminatedUnion("modo", [
 const ehRodizio = (acao: { type: string; config?: unknown }) =>
   acao.type === "assign_owner" && (acao.config as { modo?: unknown } | undefined)?.modo === "rodizio";
 
+/** O teto de ações de uma regra — RAMOS do Se/Senão incluídos. */
+export const MAXIMO_DE_ACOES_DA_REGRA = 10;
+export const MENSAGEM_DE_ACOES_DEMAIS = "Uma automação tem no máximo 10 ações, contando as dos dois caminhos do Se/Senão.";
+
+export const MENSAGEM_SE_SENAO_SEM_CONDICAO = "Diga a condição do Se/Senão.";
+export const MENSAGEM_DE_DOIS_SE_SENAO = "Uma automação tem no máximo um Se/Senão. Para mais caminhos, crie outra automação.";
+
 export const MENSAGEM_DO_RODIZIO_FORA_DO_LUGAR =
   "Uma automação tem no máximo um rodízio de atendentes, como ação direta: a vez de cada pessoa é contada pela automação.";
 
@@ -277,7 +294,31 @@ function umRodizioPorRegra(
   ctx: z.RefinementCtx,
 ): void {
   let rodizios = 0;
+  let condicionais = 0;
+  if (tiposDeAcao(acoes as Array<{ type: string; config?: Record<string, unknown> }>).length > MAXIMO_DE_ACOES_DA_REGRA) {
+    ctx.addIssue({ code: "custom", message: MENSAGEM_DE_ACOES_DEMAIS });
+  }
   for (const [indice, acao] of acoes.entries()) {
+    if (acao.type === ACAO_CONDICIONAL) {
+      if (++condicionais > 1) {
+        ctx.addIssue({ code: "custom", path: [indice], message: MENSAGEM_DE_DOIS_SE_SENAO });
+      }
+      // O rodízio conta a vez POR REGRA: um dentro de um ramo só andaria quando
+      // aquele ramo fosse o tomado. Mesma recusa do `ai_decide`.
+      const ramos = (acao.config as { entao?: unknown[]; senao?: unknown[] } | undefined) ?? {};
+      for (const nome of ["entao", "senao"] as const) {
+        for (const [k, alvo] of (ramos[nome] ?? []).entries()) {
+          if (ehRodizio(alvo as { type: string; config?: unknown })) {
+            ctx.addIssue({
+              code: "custom",
+              path: [indice, "config", nome, k, "config", "modo"],
+              message: MENSAGEM_DO_RODIZIO_FORA_DO_LUGAR,
+            });
+          }
+        }
+      }
+      continue;
+    }
     if (acao.type === "ai_decide") {
       const opcoes = (acao.config as { opcoes?: Array<{ acao?: { type: string; config?: unknown } }> }).opcoes ?? [];
       for (const [k, opcao] of opcoes.entries()) {
@@ -572,7 +613,30 @@ export const aiDecideSchema = z.object({
   }),
 });
 
-export const actionSchema = z.discriminatedUnion("type", [...acoesFixas, aiDecideSchema]);
+/**
+ * O "Se / Senão" (spec crm-automacao-fluxos, P2): um desvio da regra, no mesmo
+ * padrão do `ai_decide` — mora em `actions`, não numa coluna nova. A condição
+ * é a MESMA das condições da regra (`conditionsSchema`), e os dois caminhos
+ * são listas de ações FIXAS: `acaoAlvoSchema` exclui `condicional` e `ai_decide`,
+ * então não há aninhamento nem anel.
+ *
+ * Os dois caminhos são obrigatórios e não vazios: um caminho sem ação seria
+ * "a regra não faz nada nesse caso", e isso se diz com uma condição na regra,
+ * não com um Se/Senão pela metade. Recusar aqui, ao salvar, é o que mantém o
+ * run de dizer "ramo sem destino" em tempo de execução.
+ */
+export const condicionalSchema = z.object({
+  type: z.literal(ACAO_CONDICIONAL),
+  config: z.object({
+    // Sem condição o Se/Senão seria "sempre o caminho Sim": uma regra comum com
+    // um caminho morto. Recusar aqui diz ao operador o que falta.
+    conditions: conditionsSchema.refine((c) => contarCondicoes(c) > 0, { message: MENSAGEM_SE_SENAO_SEM_CONDICAO }),
+    entao: z.array(acaoAlvoSchema).min(1).max(MAXIMO_DE_ACOES_DA_REGRA),
+    senao: z.array(acaoAlvoSchema).min(1).max(MAXIMO_DE_ACOES_DA_REGRA),
+  }),
+});
+
+export const actionSchema = z.discriminatedUnion("type", [...acoesFixas, aiDecideSchema, condicionalSchema]);
 
 export const createWebhookSourceSchema = z.object({
   name: z.string().min(1).max(120),

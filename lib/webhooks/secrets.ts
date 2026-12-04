@@ -88,5 +88,22 @@ async function cifrarAcao(admin: SupabaseClient, action: RuleActionInput): Promi
     }
     return { ...action, config: { ...restConfig, opcoes } };
   }
+  // O Se/Senão (spec crm-automacao-fluxos): um `call_webhook` dentro de um dos
+  // caminhos é tão gravável quanto um de topo. Mesma descida do `ai_decide`.
+  if (action.type === "condicional") {
+    const ramos: Record<string, unknown> = { ...restConfig };
+    for (const nome of ["entao", "senao"] as const) {
+      const lista = restConfig[nome];
+      if (!Array.isArray(lista)) continue;
+      const cifradas: RuleActionInput[] = [];
+      for (const dentro of lista as RuleActionInput[]) {
+        const acao = await cifrarAcao(admin, dentro);
+        if (acao === null) return null;
+        cifradas.push(acao);
+      }
+      ramos[nome] = cifradas;
+    }
+    return { ...action, config: ramos };
+  }
   return { ...action, config: restConfig };
 }

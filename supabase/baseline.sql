@@ -68193,6 +68193,55 @@ create trigger trg_pdv_emitir_recibo
   after insert or update of status on public.financial_entries
   for each row execute function public.fn_pdv_emitir_recibo();
 
+-- ---- marcadores do contato e da conversa no filtro da Lista do funil (migration 9701) ----
+-- Campos calculados do PostgREST sobre crm_leads: a Lista filtra a etiqueta nas
+-- três caixas (negócio, contato, conversa) num único or=, sem lista de ids na
+-- URL. SECURITY INVOKER (a RLS de contacts e conversations vale para quem
+-- chama); as duas origens de EXECUTE revogadas. Só funções: não toca dado.
+create or replace function public.tags_do_contato(l public.crm_leads)
+  returns text[]
+  language sql
+  stable
+  set search_path = public
+as $$
+  select ct.tags
+    from public.contacts ct
+   where ct.id = l.contact_id
+     and ct.organization_id = l.organization_id
+$$;
+
+comment on function public.tags_do_contato(public.crm_leads) is
+  'Campo calculado do PostgREST: os marcadores do contato do negócio. Permite à Lista do funil casar crm_leads.tags, contacts.tags e conversations.tags num único or= (migration 9701).';
+
+revoke execute on function public.tags_do_contato(public.crm_leads) from public, anon;
+grant  execute on function public.tags_do_contato(public.crm_leads) to authenticated, service_role;
+
+create or replace function public.tags_da_conversa(l public.crm_leads)
+  returns text[]
+  language sql
+  stable
+  set search_path = public
+as $$
+  select coalesce(
+    array(
+      select distinct t
+        from public.conversations v
+        cross join lateral unnest(v.tags) as t
+       where v.contact_id = l.contact_id
+         and v.organization_id = l.organization_id
+    ),
+    '{}'::text[]
+  )
+$$;
+
+comment on function public.tags_da_conversa(public.crm_leads) is
+  'Campo calculado do PostgREST: a união dos marcadores de todas as conversas do contato do negócio (a mesma regra do quadro do funil). Migration 9701.';
+
+revoke execute on function public.tags_da_conversa(public.crm_leads) from public, anon;
+grant  execute on function public.tags_da_conversa(public.crm_leads) to authenticated, service_role;
+
+notify pgrst, 'reload schema';
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria

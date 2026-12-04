@@ -39,6 +39,22 @@ export function canalDoLead(source: string | null | undefined): string | null {
   return selo ? selo.sigla : null;
 }
 
+/**
+ * O inverso de `canalDoLead`: todos os `source` que pertencem a um canal (a sigla
+ * devolvida por ele). Vazio para sigla desconhecida. É o que o filtro por canal
+ * do servidor precisa, porque `source` é coluna e a sigla não é.
+ */
+export function origensDoCanal(sigla: string): string[] {
+  return Object.entries(SELOS)
+    .filter(([, selo]) => selo.sigla === sigla)
+    .map(([origem]) => origem);
+}
+
+/** As siglas de canal que existem hoje (WA, IG, FB), sem repetição. */
+export function siglasDeCanal(): string[] {
+  return [...new Set(Object.values(SELOS).map((s) => s.sigla))];
+}
+
 /** Rótulo de um canal a partir da chave devolvida por `canalDoLead`. */
 export function rotuloDoCanal(chave: string): string {
   const selo = Object.values(SELOS).find((s) => s.sigla === chave);

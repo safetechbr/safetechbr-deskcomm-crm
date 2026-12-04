@@ -89,6 +89,15 @@ vi.mock("@/components/kanban/FilterBar", () => ({
 vi.mock("@/components/kanban/NewLeadDialog", () => ({ NewLeadDialog: () => null }));
 vi.mock("@/components/kanban/BulkActionBar", () => ({ BulkActionBar: () => null }));
 vi.mock("@/components/kanban/LeadDossier", () => ({ LeadDossier: () => null }));
+vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useUser: () => ({ id: "u-1" }),
+  useActiveOrg: () => ({ orgId: "org-1", role: "agent" }),
+  usePermission: () => false,
+  useMoedaDaOrgAtiva: () => "BRL",
+}));
+vi.mock("@/hooks/kanban/useAssignableAgents", () => ({
+  useAssignableAgents: () => ({ data: [] }),
+}));
 vi.mock("@/hooks/inbox/useAssignableMembers", () => ({
   useAssignableMembers: () => ({ data: [] }),
 }));
@@ -206,14 +215,14 @@ describe("a aba Lista abre sem pagar a leitura do quadro", () => {
     expect(await screen.findByTestId("lista-do-funil")).toBeTruthy();
   });
 
-  it("a visão sobrevive à reescrita do filtro — digitar na busca não devolve o quadro", async () => {
-    busca.atual = "visao=lista";
+  it("a visão sobrevive à reescrita do filtro — limpar os filtros da Lista não devolve o quadro", async () => {
+    busca.atual = "visao=lista&status=open";
     montar();
 
     await screen.findByTestId("lista-do-funil");
-    await userEvent.click(screen.getByTestId("mudar-filtro"));
+    await userEvent.click(screen.getByTestId("lista-limpar-filtros"));
 
-    expect(replace).toHaveBeenLastCalledWith("/app/pipelines/p-1?q=novo&visao=lista", {
+    expect(replace).toHaveBeenLastCalledWith("/app/pipelines/p-1?visao=lista", {
       scroll: false,
     });
     expect(screen.getByTestId("lista-do-funil")).toBeTruthy();

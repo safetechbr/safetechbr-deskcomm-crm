@@ -6,7 +6,15 @@ import { useAssignableMembers } from "@/hooks/inbox/useAssignableMembers";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { useT } from "@/hooks/i18n/useT";
 import { useLeadsPaginados } from "@/hooks/kanban/useLeadsPaginados";
+import { diaDeHojeLocal } from "@/lib/ai/pacing-knobs";
 import { camposDoFunil, camposPorEscopo } from "@/lib/leads/campos-do-funil";
+import {
+  type ColunaOrdenavel,
+  type FiltrosDaLista,
+  type OrdemDaLista,
+  consultaDaApi,
+  quantosFiltros,
+} from "@/lib/leads/filtros-da-lista";
 import { formatValorDoNegocio } from "@/lib/money";
 import type { Pipeline, Stage } from "@/lib/kanban/types";
 
@@ -21,6 +29,40 @@ interface Props {
   pipeline: Pipeline;
   /** As etapas do quadro: é delas que sai o nome da etapa de cada linha. */
   stages: Stage[];
+  /** Os filtros e a ordem (vêm da URL, pelo `useFiltrosDaLista`). */
+  filtros: FiltrosDaLista;
+  ordem: OrdemDaLista | null;
+  onOrdem: (ordem: OrdemDaLista | null) => void;
+  /** A moeda da organização: o limite de valor só se compara nela. */
+  moeda: string | null;
+}
+
+/**
+ * A direção em que cada coluna COMEÇA ao ser clicada pela primeira vez: a que
+ * responde a pergunta que quem clica faz. Valor, atividade e tempo parado
+ * começam pelo maior; etapa começa pela ordem do funil. Clicar de novo inverte, e
+ * uma terceira vez volta à ordem do quadro.
+ */
+const PRIMEIRA_DIRECAO: Record<ColunaOrdenavel, OrdemDaLista["direcao"]> = {
+  etapa: "asc",
+  valor: "desc",
+  ultima_atividade: "desc",
+  dias_na_etapa: "desc",
+  criado_em: "desc",
+};
+
+function proximaOrdem(atual: OrdemDaLista | null, coluna: ColunaOrdenavel): OrdemDaLista | null {
+  if (atual?.coluna !== coluna) return { coluna, direcao: PRIMEIRA_DIRECAO[coluna] };
+  const primeira = PRIMEIRA_DIRECAO[coluna];
+  return atual.direcao === primeira
+    ? { coluna, direcao: primeira === "asc" ? "desc" : "asc" }
+    : null;
+}
+
+/** Dias inteiros desde que o negócio entrou na etapa atual (`created_at` de reserva). */
+function diasNaEtapa(entrou: string | null | undefined, criado: string, agora: number): number | null {
+  const de = Date.parse(entrou ?? criado);
+  return Number.isNaN(de) || agora <= 0 ? null : Math.max(0, Math.floor((agora - de) / 86_400_000));
 }
 
 /**
@@ -40,23 +82,35 @@ interface Props {
  * `authenticated`. Sem o índice, o `range` cortaria só o que VOLTA: o custo
  * continuaria sendo o do funil.
  *
- * ─── As colunas desta fatia, e o que ficou FORA ────────────────────────────
+ * ─── Filtros e ordem (fatia 2) ─────────────────────────────────────────────
  *
- * Negócio, etapa, valor e última atividade — as básicas, mais o clique que abre
- * a MESMA ficha do quadro (`LeadDossier`): a lista é outro ângulo do mesmo
- * funil, não outro produto, e quem já sabe abrir um negócio no quadro não
- * aprende nada novo aqui. Ficaram fora, por serem as fatias 2 e 3 da issue:
- * filtros combináveis e ordenação pelo cabeçalho, escolha de colunas, seleção
- * em lote e visões salvas. A ordem é a do quadro (`position_in_stage`, a ordem
- * que a rota aplica), a mesma que o operador vê nas colunas.
+ * A Lista tem a barra DELA (`BarraDaLista`) e cabeçalhos que ordenam. O estado
+ * mora na URL e vai para a ROTA, que o aplica NA CONSULTA, antes da página:
+ * filtrar a página em memória faria a lista mentir ("nenhum negócio com esta
+ * etiqueta" quando existe na página 7). A barra de filtros do QUADRO continua
+ * sem alcançar esta aba, de propósito: ela filtra em memória o funil que o
+ * quadro leu, e aqui esse funil não existe.
  *
- * ⚠️ A BARRA DE FILTROS DA PÁGINA NÃO ALCANÇA ESTA ABA, e é deliberado: ela
- * filtra em memória a lista que o quadro já leu, e aqui não existe essa lista —
- * os filtros vão para a CONSULTA na fatia 2. Filtrar em memória uma página
- * faria a lista mentir com convicção ("nenhum negócio com esta etiqueta"), que
- * é pior do que não filtrar.
+ * ⚠️ Custo: filtro ou ordem fora da ordem do quadro lê o funil inteiro pela RLS.
+ * Medido: ~3 s em 3.901 negócios (`.specs/features/crm-visoes-salvas/design.md`,
+ * V2 e DV5). Num funil de centenas ninguém sente.
+ *
+ * ─── As colunas e o que ficou FORA ─────────────────────────────────────────
+ *
+ * Negócio, etapa, valor, quanto tempo está na etapa e última atividade, mais o
+ * clique que abre a MESMA ficha do quadro (`LeadDossier`): a lista é outro
+ * ângulo do mesmo funil, não outro produto. Ficam para a fatia 3: escolha de
+ * colunas, seleção em lote e visões salvas.
  */
-export function ListaDoFunil({ pipelineId, pipeline: funil, stages }: Props) {
+export function ListaDoFunil({
+  pipelineId,
+  pipeline: funil,
+  stages,
+  filtros,
+  ordem,
+  onOrdem,
+  moeda,
+}: Props) {
   const t = useT();
   const tag = useTagDeIdioma();
   const { data: members } = useAssignableMembers(true);
@@ -65,9 +119,25 @@ export function ListaDoFunil({ pipelineId, pipeline: funil, stages }: Props) {
     [members],
   );
 
+  const consulta = useMemo(
+    () => consultaDaApi(filtros, ordem, { hoje: diaDeHojeLocal(), moeda }),
+    [filtros, ordem, moeda],
+  );
   const [pagina, setPagina] = useState(1);
+  // Mudou o filtro ou a ordem: a página 1 do NOVO resultado. Continuar na 4 de um
+  // resultado que agora tem 2 páginas mostraria uma lista vazia sem explicação.
+  // Ajuste no render (e não em efeito) para não pintar a página errada antes.
+  const [consultaAnterior, setConsultaAnterior] = useState(consulta);
+  if (consulta !== consultaAnterior) {
+    setConsultaAnterior(consulta);
+    setPagina(1);
+  }
   const [dossieId, setDossieId] = useState<string | null>(null);
-  const { data, isLoading, error } = useLeadsPaginados(pipelineId, pagina);
+  const { data, isLoading, error, dataUpdatedAt } = useLeadsPaginados(pipelineId, pagina, consulta);
+  const filtrada = quantosFiltros(filtros) > 0;
+  // "Agora" é o instante em que a página chegou: puro (nada de relógio no render)
+  // e estável entre renders. Sem ele (dublê de teste), a coluna mostra "—".
+  const agora = dataUpdatedAt || 0;
 
   const leads = data?.leads ?? [];
   const leadDoDossie = leads.find((l) => l.id === dossieId) ?? null;
@@ -103,7 +173,7 @@ export function ListaDoFunil({ pipelineId, pipeline: funil, stages }: Props) {
         </div>
       ) : leads.length === 0 ? (
         <div className="rounded-md border p-6 text-center text-sm text-muted-foreground">
-          {t("Nenhum negócio nesta página.")}
+          {filtrada ? t("Nenhum negócio com estes filtros.") : t("Nenhum negócio nesta página.")}
         </div>
       ) : (
         <div className="overflow-x-auto rounded-md border">
@@ -113,15 +183,18 @@ export function ListaDoFunil({ pipelineId, pipeline: funil, stages }: Props) {
                 <th scope="col" className="p-3 font-medium">
                   {t("Negócio")}
                 </th>
-                <th scope="col" className="p-3 font-medium">
+                <CabecalhoOrdenavel coluna="etapa" ordem={ordem} onOrdem={onOrdem}>
                   {t("Etapa")}
-                </th>
-                <th scope="col" className="p-3 text-right font-medium">
+                </CabecalhoOrdenavel>
+                <CabecalhoOrdenavel coluna="valor" ordem={ordem} onOrdem={onOrdem} alinha="right">
                   {t("Valor")}
-                </th>
-                <th scope="col" className="p-3 font-medium">
+                </CabecalhoOrdenavel>
+                <CabecalhoOrdenavel coluna="dias_na_etapa" ordem={ordem} onOrdem={onOrdem}>
+                  {t("Na etapa há")}
+                </CabecalhoOrdenavel>
+                <CabecalhoOrdenavel coluna="ultima_atividade" ordem={ordem} onOrdem={onOrdem}>
                   {t("Última atividade")}
-                </th>
+                </CabecalhoOrdenavel>
               </tr>
             </thead>
             <tbody>
@@ -150,6 +223,12 @@ export function ListaDoFunil({ pipelineId, pipeline: funil, stages }: Props) {
                       : formatValorDoNegocio(l.value_cents, l.currency ?? "BRL", {
                           semCentavos: true,
                         })}
+                  </td>
+                  <td className="p-3 text-muted-foreground tabular-nums">
+                    {(() => {
+                      const dias = diasNaEtapa(l.stage_changed_at, l.created_at, agora);
+                      return dias === null ? "—" : t("{n} d").replace("{n}", String(dias));
+                    })()}
                   </td>
                   <td className="p-3 text-muted-foreground">
                     {l.last_activity_at
@@ -206,5 +285,45 @@ export function ListaDoFunil({ pipelineId, pipeline: funil, stages }: Props) {
         />
       )}
     </div>
+  );
+}
+
+/**
+ * O cabeçalho que ordena: um botão (alvo focável por teclado), com `aria-sort`
+ * na célula para quem lê por leitor de tela. A seta mostra a direção; sem ordem
+ * escolhida, a coluna não mostra nada (a ordem é a do quadro).
+ */
+function CabecalhoOrdenavel({
+  coluna,
+  ordem,
+  onOrdem,
+  alinha,
+  children,
+}: {
+  coluna: ColunaOrdenavel;
+  ordem: OrdemDaLista | null;
+  onOrdem: (ordem: OrdemDaLista | null) => void;
+  alinha?: "right";
+  children: React.ReactNode;
+}) {
+  const ativa = ordem?.coluna === coluna;
+  return (
+    <th
+      scope="col"
+      aria-sort={ativa ? (ordem.direcao === "asc" ? "ascending" : "descending") : "none"}
+      className={`p-3 font-medium ${alinha === "right" ? "text-right" : ""}`}
+    >
+      <button
+        type="button"
+        data-testid={`lista-ordenar-${coluna}`}
+        onClick={() => onOrdem(proximaOrdem(ordem, coluna))}
+        className="inline-flex items-center gap-1 hover:text-foreground"
+      >
+        {children}
+        <span aria-hidden className="w-3 text-[10px]">
+          {ativa ? (ordem.direcao === "asc" ? "▲" : "▼") : ""}
+        </span>
+      </button>
+    </th>
   );
 }

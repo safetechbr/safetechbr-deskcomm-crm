@@ -452,3 +452,69 @@ describe("o desenho não destrói a regra que não representa (#2727)", () => {
     expect(createAutomationRuleSchema.parse(r.corpo).conditions).toEqual(QUALQUER_UMA.conditions);
   });
 });
+
+describe("Se/Senão no desenho (spec crm-automacao-fluxos, P2)", () => {
+  const tag = (t: string) => ({ type: "add_tag", config: { tags: [t] } });
+  const seSenao = (over: Record<string, unknown> = {}) => ({
+    type: "condicional",
+    config: {
+      conditions: [{ field: "lead.stage_id", op: "eq", value: ETAPA }],
+      entao: [tag("A")],
+      senao: [tag("B")],
+      ...over,
+    },
+  });
+  const regra = (actions: RegraGravada["actions"]): RegraGravada => ({
+    trigger_event: "lead.stage_changed",
+    trigger_config: null,
+    conditions: [],
+    actions,
+  });
+  const validar = (r: RegraGravada) =>
+    validarDesenho({ nome: "R", desenho: desenhoDaRegra(r), regraGravada: r });
+
+  it("ida e volta: abrir e salvar sem mexer devolve a mesma regra, com o Se/Senão byte a byte", () => {
+    const r = regra([tag("antes"), seSenao()]);
+    const desenho = desenhoDaRegra(r);
+    // O Se/Senão é UMA caixa de ação na fila (caixa única).
+    expect(desenho.caixas.filter((c) => c.data.kind === "acao")).toHaveLength(2);
+    const corpo = corpoDoDesenho({ nome: "R", desenho, regraGravada: r });
+    expect(corpo.actions).toEqual(r.actions);
+    const v = validar(r);
+    expect(v.ok).toBe(true);
+  });
+
+  it("caminho vazio é apontado NA caixa do Se/Senão, em português", () => {
+    const v = validar(regra([seSenao({ entao: [] })]));
+    expect(v.ok).toBe(false);
+    expect(v.problemas.map((p) => p.mensagem)).toContain(PROBLEMAS.seSenaoSemCaminho);
+    expect(v.problemas.every((p) => p.caixa !== null)).toBe(true);
+  });
+
+  it("sem condição, diz que falta a condição", () => {
+    const v = validar(regra([seSenao({ conditions: [] })]));
+    expect(v.problemas.map((p) => p.mensagem)).toContain("Diga a condição do Se/Senão.");
+  });
+
+  it("ação incompleta dentro de um caminho vira o aviso do Se/Senão, não 'ação desconhecida'", () => {
+    const incompleta = { type: "send_whatsapp_message", config: { channel_session_id: CANAL, template: "" } };
+    const v = validar(regra([seSenao({ senao: [incompleta] })]));
+    expect(v.problemas.map((p) => p.mensagem)).toContain(PROBLEMAS.seSenaoIncompleto);
+    expect(v.problemas.map((p) => p.mensagem)).not.toContain(PROBLEMAS.acaoDesconhecida);
+  });
+
+  it("dois Se/Senão: o segundo é apontado", () => {
+    const v = validar(regra([seSenao(), seSenao()]));
+    expect(v.problemas.map((p) => p.mensagem)).toContain(
+      "Uma automação tem no máximo um Se/Senão. Para mais caminhos, crie outra automação.",
+    );
+  });
+
+  it("estourar 10 ações contando os dois caminhos é apontado na caixa do Se/Senão", () => {
+    const seis = Array.from({ length: 6 }, (_, i) => tag(`t${i}`));
+    const v = validar(regra([seSenao({ entao: seis, senao: seis })]));
+    expect(v.problemas.map((p) => p.mensagem)).toContain(
+      "Uma automação tem no máximo 10 ações, contando as dos dois caminhos do Se/Senão.",
+    );
+  });
+});
