@@ -10,6 +10,8 @@
 
 import { NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
+
+import { logger } from "@/lib/logger";
 import type { ApiErrorCode } from "@/lib/api/errors";
 
 // -----------------------------------------------------------------------------
@@ -63,12 +65,25 @@ type FailOptions = {
   headers?: HeadersInit;
 };
 
+/** Assinaturas de mensagem crua do Postgres/PostgREST (em inglês, como o banco devolve). */
+export const PARECE_ERRO_DO_BANCO =
+  /relation "|column "|violates|constraint|duplicate key|syntax error|permission denied|does not exist|PGRST\d|JWT|invalid input|null value in column|statement timeout|row-level security|foreign key|could not (connect|serialize|obtain)/i;
+
 export function fail(
   code: ApiErrorCode | (string & {}),
   message: string,
   status: number,
   opts: FailOptions = {},
 ): NextResponse<ApiError> {
+  const requestId = opts.requestId ?? randomUUID();
+  // ~300 rotas fazem `fail("internal_error", error.message, 500)` e vazam o texto
+  // do Postgres (tabela, coluna, constraint). Só esse texto cru é trocado pelo
+  // código; frases escritas para o operador ("nada foi apagado") e `details`
+  // ficam como a rota decidiu.
+  if (status === 500 && code === "internal_error" && PARECE_ERRO_DO_BANCO.test(message)) {
+    logger.error("[api] internal_error", { request_id: requestId, message });
+    message = `Erro interno. Informe o código ${requestId} ao suporte.`;
+  }
   const body: ApiError = {
     error: {
       code,
@@ -78,7 +93,7 @@ export function fail(
   };
 
   const res = NextResponse.json(body, { status, headers: opts.headers });
-  res.headers.set("X-Request-Id", opts.requestId ?? randomUUID());
+  res.headers.set("X-Request-Id", requestId);
   return res;
 }
 

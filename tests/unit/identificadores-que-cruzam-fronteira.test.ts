@@ -187,6 +187,9 @@ const SITES: { arquivo: string; fronteira: string; papel?: "gerador" | "validado
   { arquivo: "app/api/v1/channels/partner/templates/media/route.ts", fronteira: "storage.chave-de-objeto" },
   { arquivo: "app/api/v1/settings/sons/route.ts", fronteira: "storage.chave-de-objeto" },
   { arquivo: "app/api/v1/marca/logo/route.ts", fronteira: "storage.chave-de-objeto" },
+  // A foto do perfil: `<user_id>/<uuid>.<png|jpg>`, dois uuids e a extensão pela
+  // ASSINATURA dos bytes — nada digitado pela pessoa entra na chave.
+  { arquivo: "app/api/v1/me/avatar/route.ts", fronteira: "storage.chave-de-objeto" },
   { arquivo: "app/api/v1/conversations/[id]/media/route.ts", fronteira: "storage.chave-de-objeto" },
   // O anexo da nota interna (#1863, F3): MESMO molde de chave da rota irmã
   // (`{org}/{conversa}/note-{uuid}.{ext}`), bucket próprio `internal-media`.
@@ -200,7 +203,13 @@ const SITES: { arquivo: string; fronteira: string; papel?: "gerador" | "validado
   { arquivo: "app/api/v1/ai/knowledge/sources/route.ts", fronteira: "storage.chave-de-objeto" },
   // O PDF da proposta comercial (#1832): `<org>/<proposta>.pdf`, dois uuids.
   { arquivo: "lib/propostas/storage.ts", fronteira: "storage.chave-de-objeto" },
+  // Fiscal: chave `{org}/{documento}.xml` e `{org}/pacotes/{AAAA-MM}.zip` — org uuid da sessão, documento uuid do banco, competência validada por regex.
+  { arquivo: "lib/fiscal/arquivar.ts", fronteira: "storage.chave-de-objeto" },
+  { arquivo: "lib/fiscal/pacote-mensal.ts", fronteira: "storage.chave-de-objeto" },
+  // RENAVE: chave `{org}/{veiculo}/{tipo}-{n}.pdf` — org e veículo uuids do banco, tipo de um conjunto fechado, n índice numérico.
+  { arquivo: "lib/renave/servico.ts", fronteira: "storage.chave-de-objeto" },
   // Chave de idempotência: os geradores (manda UUID) e os validadores (exige UUID).
+  { arquivo: "app/app/estoque/_renave.tsx", fronteira: "api.idempotency-key", papel: "gerador" },
   { arquivo: "app/onboarding/connect-whatsapp/_client.tsx", fronteira: "api.idempotency-key", papel: "gerador" },
   { arquivo: "components/extensions/ExtensionsManager.tsx", fronteira: "api.idempotency-key", papel: "gerador" },
   { arquivo: "components/modulos/ModulosManager.tsx", fronteira: "api.idempotency-key", papel: "gerador" },

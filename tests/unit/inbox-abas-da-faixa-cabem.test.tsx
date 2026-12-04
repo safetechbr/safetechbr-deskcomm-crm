@@ -71,6 +71,30 @@ const VALUE: InboxFiltersValue = { tab: "ai", search: "", onlyUnread: false };
 
 afterEach(cleanup);
 
+it("oferece os atalhos de filtro mesmo com os filtros avançados recolhidos", () => {
+  const onChange = vi.fn();
+  const { rerender } = render(<InboxFilters value={VALUE} onChange={onChange} />);
+  const botao = screen.getByRole("button", { name: "Filtros" });
+  expect(botao).toHaveAttribute("aria-expanded", "false");
+  const filtros = document.getElementById(botao.getAttribute("aria-controls") ?? "");
+  expect(filtros).toHaveClass("hidden");
+
+  const naoLidos = screen.getByRole("button", { name: "Não lidos" });
+  fireEvent.click(naoLidos);
+  expect(onChange).toHaveBeenCalledWith({ ...VALUE, onlyUnread: true });
+  fireEvent.click(screen.getByRole("button", { name: "Grupos" }));
+  expect(onChange).toHaveBeenCalledWith({ ...VALUE, onlyGroups: true });
+
+  fireEvent.click(botao);
+  expect(botao).toHaveAttribute("aria-expanded", "true");
+  expect(filtros).not.toHaveClass("hidden");
+  rerender(<InboxFilters value={{ ...VALUE, onlyUnread: true, assigned_to: "atendente-1" }} onChange={onChange} />);
+  fireEvent.click(botao);
+  expect(botao).toHaveAttribute("aria-expanded", "false");
+  expect(botao).toHaveAccessibleName("Filtros ativos");
+  expect(naoLidos).toHaveAttribute("aria-pressed", "true");
+});
+
 function faixa(): HTMLElement {
   const list = screen.getByRole("tablist");
   expect(list, "a faixa de abas não renderizou").toBeTruthy();
@@ -99,14 +123,14 @@ describe("faixa da Inbox — quebra em vez de esconder aba (#2745)", () => {
     ).toContain("gap-x-1");
   });
 
-  it("as SEIS abas estão na faixa, com os rótulos inteiros", () => {
+  it("as CINCO abas estão na faixa, com os rótulos inteiros", () => {
     render(<InboxFilters value={VALUE} onChange={() => {}} />);
     // Guarda de vacuidade do caso acima e defesa do outro lado do defeito:
     // a saída fácil para \"não cabe\" é encurtar rótulo ou tirar aba, e aí a
     // catraca de classe continua verde com a tela errada.
     const abas = screen.getAllByRole("tab");
-    expect(abas).toHaveLength(6);
-    for (const rotulo of ["Automático", "Fila", "Minhas", "Todas", "Fechadas", "Arquivadas"]) {
+    expect(abas).toHaveLength(5);
+    for (const rotulo of ["Automático", "Fila", "Minhas", "Todas", "Arquivadas"]) {
       expect(
         screen.getByRole("tab", { name: new RegExp(rotulo) }),
         `a aba "${rotulo}" não está na faixa`,
@@ -132,7 +156,6 @@ describe("faixa da Inbox — quebra em vez de esconder aba (#2745)", () => {
       "unassigned",
       "mine",
       "all",
-      "closed",
       "archived",
     ]);
     expect(screen.getAllByRole("tab").map((a) => a.textContent?.replace(/\s+/g, ""))).toEqual([
@@ -140,7 +163,6 @@ describe("faixa da Inbox — quebra em vez de esconder aba (#2745)", () => {
       "Fila47",
       "Minhas8",
       "Todas130",
-      "Fechadas25",
       "Arquivadas9",
     ]);
   });

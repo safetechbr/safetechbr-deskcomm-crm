@@ -2,10 +2,8 @@
 
 import { CartaoDaCarteira } from "@/components/contacts/CartaoDaCarteira";
 import { RoteirosDoContato } from "@/components/contacts/RoteirosDoContato";
-import { AcervoSearch } from "./AcervoSearch";
 import { AcoesDaConversa } from "./AcoesDaConversa";
 import { EstoqueDaConversa } from "./EstoqueDaConversa";
-import { LeadEnrichment } from "./LeadEnrichment";
 import {
   AnuncioDoContato,
   type AnuncioDeOrigem,
@@ -17,27 +15,23 @@ import type { PersonalizacaoProspeccao } from "@/lib/prospecting/personalizar";
 import { useAuth } from "@/hooks/auth/AuthProvider";
 import { roleAtLeast } from "@/lib/auth/types";
 import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
+import { useBlocoRecolhivel } from "@/hooks/inbox/useBlocoRecolhivel";
 
 import type { Locale } from "date-fns";
 import Link from "next/link";
 import { useT } from "@/hooks/i18n/useT";
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { format } from "date-fns";
 import { ChipDeEtiqueta } from "@/components/tags/ChipDeEtiqueta";
-import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
-import { Tag, Receipt, Users, ArrowRight, CaretDoubleLeft, CaretDoubleRight } from "@/lib/ui/icons";
+import { Tag, Users, ArrowRight, CaretDoubleLeft, CaretDoubleRight, CaretDown, CaretRight } from "@/lib/ui/icons";
 import { apiClient } from "@/lib/api/client";
 import { toast } from "sonner";
 import type { ConversationWithContact } from "@/hooks/inbox/useConversationsRealtime";
-import { activityLabel, actorLabel, actorShape } from "@/lib/leads/activity-vocabulary";
 import { soChavesAlteradas } from "@/lib/leads/custom-fields-so-diff";
-import { ConversationTagsEditor } from "./ConversationTagsEditor";
 import { ContactTagsEditor } from "./ContactTagsEditor";
-import { TarefasDaDemanda } from "./TarefasDaDemanda";
 import { FollowupDoContato } from "./FollowupDoContato";
 import { useDefaultPipeline } from "@/hooks/pipelines/useDefaultPipeline";
 import { LoseLeadDialog } from "@/components/kanban/LoseLeadDialog";
@@ -54,7 +48,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { PROXIMO_PASSO_DA_MENSAGEM_NOVA } from "@/lib/atendimento/proximo-passo-padrao";
 import { rotuloParaAEquipe } from "@/lib/contacts/rotulo-do-contato";
 import { phoneForDisplay } from "@/lib/channels/phone-variants";
 
@@ -75,9 +68,8 @@ interface Props {
    */
   onAlternarRecolhido?: () => void;
   /** Ações da conversa (antes no cabeçalho): busca, abrir outra conversa. */
-  onBuscar?: () => void;
-  buscaAberta?: boolean;
-  botaoBuscaRef?: RefObject<HTMLButtonElement | null>;
+  onBuscar?: (termo: string) => void;
+  termoDaBusca?: string;
   onAbrirConversa?: (id: string) => void;
 }
 
@@ -792,8 +784,7 @@ export function CRMSidePanel({
   recolhido = false,
   onAlternarRecolhido,
   onBuscar,
-  buscaAberta,
-  botaoBuscaRef,
+  termoDaBusca,
   onAbrirConversa,
 }: Props) {
   const { user, activeOrg } = useAuth();
@@ -819,6 +810,12 @@ export function CRMSidePanel({
     (user.is_platform_admin && !user.support) || roleAtLeast(activeOrg?.role, "agent");
   const localeDaData = useLocaleDeData();
   const t = useT();
+  const idDoBlocoDeContato = useId();
+  const [contatoRecolhido, definirContatoRecolhido] = useBlocoRecolhivel(
+    "m-auto:inbox:contato-da-conversa:recolhido",
+    true,
+  );
+  const SetaDoContato = contatoRecolhido ? CaretRight : CaretDown;
   const contact = conversation?.contacts ?? null;
   const contactId = contact?.id ?? null;
   const [desfechoDraft, setDesfechoDraft] = useState<DesfechoDraft | null>(null);
@@ -1061,32 +1058,49 @@ export function CRMSidePanel({
   }
 
   return (
-    <aside className="flex h-full flex-col gap-4 overflow-y-auto border-l border-border bg-background p-4">
-      {/*
-        O CONTROLE DE RECOLHER, NO ALTO (issue #3004) — mesmo lugar do recolher
-        do menu da esquerda. `sticky` para não rolar para fora com o conteúdo, e
-        o `-mx-4 -mt-4` esticam a faixa até as bordas do painel cancelando o
-        padding do `<aside>`, para o controle encostar no alto sem empurrar a
-        primeira seção. Sem `onAlternarRecolhido` (o `Sheet` do celular) não
-        desenha nada: quem já tem o gesto de fechar não precisa deste.
-      */}
+    <aside
+      className={cn(
+        "flex h-full flex-col gap-4 overflow-y-auto border-l border-border bg-background px-4 pb-4",
+        !onAlternarRecolhido && "pt-4",
+      )}
+    >
+      {/* A faixa ocupa o topo da área de rolagem até a borda do painel. */}
       {onAlternarRecolhido && (
-        <div className="sticky top-0 z-10 -mx-4 -mt-4 flex shrink-0 justify-end border-b border-border bg-background px-4 py-1">
+        <div className="sticky top-0 z-10 -mx-4 flex shrink-0 justify-end border-b border-border bg-background px-4 py-1">
           <BotaoDeRecolherDoPainel recolhido={false} onAlternar={onAlternarRecolhido} />
         </div>
+      )}
+      {contactId && podeVerCarteira && (
+        <section data-testid="inbox-bloco-carteira">
+          <CartaoDaCarteira
+            contactId={contactId}
+            papelDoUsuario={activeOrg?.role ?? null}
+            conversationId={conversation.id}
+            assignedTo={conversation.assigned_to_user_id}
+            assignedName={conversation.assigned_to_user_name}
+          />
+        </section>
       )}
       <AcoesDaConversa
         key={conversation.id}
         conversation={conversation}
         onBuscar={onBuscar}
-        buscaAberta={buscaAberta}
-        botaoBuscaRef={botaoBuscaRef}
+        termoDaBusca={termoDaBusca}
         onAbrirConversa={onAbrirConversa}
       />
       <EstoqueDaConversa key={`estoque-${conversation.id}`} conversationId={conversation.id} />
-      <section>
-        <h3 className="text-xs font-semibold text-text">{t("Contato")}</h3>
-        <Card className="mt-2 space-y-2 p-3 text-sm">
+      <section className="rounded-lg border border-border bg-surface">
+        <button
+          type="button"
+          className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          aria-expanded={!contatoRecolhido}
+          aria-controls={idDoBlocoDeContato}
+          onClick={() => definirContatoRecolhido(!contatoRecolhido)}
+        >
+          <span>{t("Contato")}</span>
+          <SetaDoContato size={14} aria-hidden />
+        </button>
+        <div id={idDoBlocoDeContato} hidden={contatoRecolhido} className="space-y-2 border-t border-border/60 p-3 text-sm">
           <div className="flex flex-wrap items-center gap-2">
             <div className="font-medium">{displayName}</div>
             {/*
@@ -1158,37 +1172,8 @@ export function CRMSidePanel({
               tags={tags}
             />
           )}
-        </Card>
+        </div>
       </section>
-
-      {/* O BLOCO CARTEIRA NO PAINEL DO INBOX (#3026) — de quem é este cliente,
-          respondido onde quem atende está. Antes a carteira só aparecia nesta
-          tela como faixa de aviso (`FaixaDaCarteira`, no cabeçalho) e só quando
-          o dono era OUTRA pessoa; pôr o cliente na própria carteira exigia sair
-          da conversa, abrir o contato e voltar.
-
-          O componente é o MESMO da ficha (`CartaoDaCarteira`) e a gravação sai
-          pela MESMA porta (`PATCH /api/v1/contacts/[id]/carteira` ->
-          `fn_definir_carteira_do_cliente`): nada de segunda regra, nada de
-          segunda porta, nada de componente duplicado. Duas garantias vêm de
-          graça, e é por isso que reusar importa: leitura que FALHA não vira
-          "Sem carteira" (o cartão se abstém em vez de afirmar ausência) e o
-          seletor só é desenhado para `manager`+.
-
-          O `<section>` não tem título próprio de propósito: a manchete
-          "Carteira" mora DENTRO do cartão, então um erro de leitura não deixa
-          uma seção vazia anunciando conteúdo que não veio.
-
-          O piso do BLOCO é `agent`+ (`podeVerCarteira`), o mesmo da ficha e o
-          mesmo do `GET` da rota — `viewer` não vê o bloco em vez de levar 403.
-
-          Ordenação/escolha dos blocos do painel é o #3008; aqui a Carteira entra
-          no lugar certo (logo abaixo do contato), e a ordem fica com ele. */}
-      {contactId && podeVerCarteira && (
-        <section data-testid="inbox-bloco-carteira">
-          <CartaoDaCarteira contactId={contactId} papelDoUsuario={activeOrg?.role ?? null} conversationId={conversation.id} assignedTo={conversation.assigned_to_user_id} assignedName={conversation.assigned_to_user_name} />
-        </section>
-      )}
 
       {contactId && summaryContactId === contactId && !erro && (
         <AnuncioDoContato
@@ -1197,16 +1182,6 @@ export function CRMSidePanel({
           recente={anuncios.recente}
         />
       )}
-
-      <LeadEnrichment
-        data={
-          summaryContactId === contactId && !erro && !contact?.is_anonymized ? enrichment : null
-        }
-        loading={sectionsLoading}
-        error={erro || (summaryContactId === contactId && enrichmentError)}
-        onRetry={recarregar}
-        sobrescritaVocabulario={personalizacao?.vocabulario ?? null}
-      />
 
       {contactId && defaultPipeline.data && (
         <NewLeadDialog
@@ -1226,135 +1201,6 @@ export function CRMSidePanel({
       )}
 
       <Separator />
-
-      {!readonly && (
-        <ConversationTagsEditor
-          conversationId={conversation.id}
-          orgId={conversation.organization_id}
-          tags={conversation.tags ?? []}
-        />
-      )}
-
-      <Separator />
-
-      {/* ANTES dos negócios de propósito (doutrina cap. 5): lead é o negócio,
-          conversa é o canal, demanda é o que precisa acabar. Quem abre esta
-          conversa está atendendo alguém que pediu alguma coisa — a primeira
-          pergunta a responder é o que ainda está pendente, não quanto vale. */}
-      <section data-testid="inbox-demandas">
-        <h3 className="text-xs font-semibold text-text">{t("Demandas abertas")}</h3>
-        {sectionsLoading ? (
-          <Skeleton className="mt-2 h-14 w-full" />
-        ) : demandas && demandas.length > 0 ? (
-          <ul className="mt-2 space-y-1.5">
-            {demandas.map((d) => {
-              const semPasso = !d.proximo_passo;
-              return (
-                <li
-                  key={d.id}
-                  data-testid={semPasso ? "demanda-sem-proximo-passo" : "demanda-com-proximo-passo"}
-                  className={cn(
-                    "rounded-md border p-2 text-xs",
-                    semPasso ? "border-warning-border bg-warning-bg/40" : "border-border",
-                  )}
-                >
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="truncate font-medium">
-                      {t(ESTADO_LEGIVEL[d.estado] ?? d.estado)}
-                    </span>
-                    <span className="shrink-0 text-muted-foreground tabular-nums">
-                      {t("há {tempo}").replace("{tempo}", `${horasDesde(d.aberta_em)}h`)}
-                    </span>
-                  </div>
-                  {/* O invariante 4 na frase, não só na cor: quem enxerga mal
-                      cor precisa ler a mesma informação. */}
-                  <div className={cn("mt-0.5", semPasso ? "font-medium" : "text-muted-foreground")}>
-                    {d.proximo_passo === PROXIMO_PASSO_DA_MENSAGEM_NOVA
-                      ? t("Responder à nova mensagem do cliente")
-                      : (d.proximo_passo ?? t("Sem próximo passo definido"))}
-                  </div>
-                  {/* A SAÍDA. Sem ela esta seção só denunciava: o atendente via o
-                      vazamento e tinha de sair da tela para resolver — peça que
-                      só recebe é ilha pelo invariante 1, e foi o gate dos mapas
-                      de arquitetura que apontou isso. */}
-                  {d.id === conversation.current_demanda_id && (
-                    <Badge variant="outline">{t("Demanda vigente neste canal")}</Badge>
-                  )}
-                  {!readonly && (
-                    <EncerrarDemanda
-                      draft={
-                        desfechoDraft?.conversationId === conversation.id &&
-                        desfechoDraft.contactId === contactId &&
-                        desfechoDraft.demandaId === d.id
-                          ? desfechoDraft
-                          : null
-                      }
-                      onAbrir={() => {
-                        if (contactId)
-                          setDesfechoDraft({
-                            conversationId: conversation.id,
-                            contactId,
-                            demandaId: d.id,
-                            revision: d.revision,
-                            desfecho: "resolvida",
-                            salvando: false,
-                          });
-                      }}
-                      onAlterar={(patch) =>
-                        setDesfechoDraft((current) =>
-                          current?.conversationId === conversation.id &&
-                          current.contactId === contactId &&
-                          current.demandaId === d.id
-                            ? { ...current, ...patch }
-                            : current,
-                        )
-                      }
-                      onFechar={() =>
-                        setDesfechoDraft((current) =>
-                          current?.conversationId === conversation.id &&
-                          current.contactId === contactId &&
-                          current.demandaId === d.id
-                            ? null
-                            : current,
-                        )
-                      }
-                      onPronto={recarregar}
-                    />
-                  )}
-                  {semPasso && !readonly ? (
-                    <MarcarProximoPasso demandaId={d.id} onPronto={recarregar} />
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          <SemLista
-            vazio="Nenhuma demanda aberta."
-            erro={erro}
-            onTentarDeNovo={() => setTentativa((n) => n + 1)}
-          />
-        )}
-      </section>
-
-      {/* A TAREFA DO ATENDIMENTO (#2818): o combinado que o atendente faz no
-          meio da conversa deixa de morrer em nota de texto e ganha prazo,
-          responsável e situação — sem sair da tela. Fica logo DEPOIS da
-          demanda porque é dela que a tarefa pende: a seção só se desenha com
-          demanda vigente no canal — e traz o PRÓPRIO divisor, que por isso não
-          é escrito aqui (sem demanda, o divisor ficaria órfão e dois traços
-          ficariam em pé seguidos). */}
-      {/* Só a demanda vigente AINDA ABERTA: `current_demanda_id` continua
-          apontando a demanda depois de "Encerrar demanda", e a seção ficaria
-          oferecendo "Nova tarefa" ao lado de "Nenhuma demanda aberta" (#2842).
-          A régua de aberta é a da lista acima (`fechada_em is null`, na rota).
-          ponytail: a lista traz até 5 abertas; vigente fora delas não mostra a seção. */}
-      <TarefasDaDemanda
-        demandaId={demandas?.find((d) => d.id === conversation.current_demanda_id)?.id ?? null}
-        contactId={contactId}
-        leadId={negocioAtivoId}
-        podeEditar={podeCriarTarefa}
-      />
 
       {/* O FOLLOW-UP NA CONVERSA (#3178): qual fluxo está rodando neste contato,
           a porta para iniciar um e parar o que está de pé — sem sair do painel.
@@ -1377,66 +1223,11 @@ export function CRMSidePanel({
 
       <Separator />
 
-      <section data-testid="inbox-memoria">
-        <h3 className="text-xs font-semibold">{t("Memória do contato")}</h3>
-        <p className="mt-1 text-xs text-muted-foreground">
-          {t("Fatos duráveis registrados nas notas. Pendências pertencem à demanda vigente.")}
-        </p>
-        {!sectionsLoading &&
-          fatos.map((f) => (
-            <details key={f.id} className="mt-2 text-xs">
-              <summary className="wrap-anywhere">{f.headline}</summary>
-              <p className="mt-1 wrap-anywhere whitespace-pre-wrap">{f.body}</p>
-            </details>
-          ))}
-        {!sectionsLoading && fatos.length === 0 && (
-          <p className="mt-2 text-xs text-muted-foreground">
-            {t("Nenhum fato durável registrado.")}
-          </p>
-        )}
-        {!sectionsLoading && historico.length > 0 && (
-          <div className="mt-3 text-xs">
-            <h4>{t("Histórico encerrado — sem tarefas pendentes")}</h4>
-            {historico.map((h) => (
-              <p key={h.id}>
-                {t(DESFECHO_LEGIVEL[h.desfecho] ?? h.desfecho)}
-                {h.fechada_em ? ` · ${shortDate(h.fechada_em, localeDaData)}` : ""}
-              </p>
-            ))}
-          </div>
-        )}
-      </section>
-      <Separator />
-
       {/* O que os roteiros de atendimento coletaram (módulo opcional; desligado
           ou sem roteiro, não desenha nada). */}
       {contactId && !contact?.is_anonymized && (
         <RoteirosDoContato contactId={contactId} variante="painel" />
       )}
-
-      <section data-testid="inbox-campos-lead">
-        <h3 className="text-xs font-semibold text-text">{t("Leads recentes")}</h3>
-        {sectionsLoading ? (
-          <Skeleton className="mt-2 h-14 w-full" />
-        ) : leads && leads.length > 0 ? (
-          <fieldset disabled={readonly}>
-            <InboxLeadEditor
-              leads={leads}
-              selecionadoId={leadAtivoId}
-              onSelecionar={setLeadAtivoId}
-              onSalvo={recarregar}
-              podeLevarParaOutroFunil={podeLevarParaOutroFunil}
-              onTrocouDeNegocio={aoTrocarDeNegocio}
-            />
-          </fieldset>
-        ) : (
-          <SemLista
-            vazio="Sem leads."
-            erro={erro}
-            onTentarDeNovo={() => setTentativa((n) => n + 1)}
-          />
-        )}
-      </section>
 
       {/* AS ÚLTIMAS COMPRAS (issue #3179): o que este cliente JÁ comprou — negócios
           ganhos em TODOS os funis, com data, título, valor, os campos escolhidos
@@ -1444,101 +1235,6 @@ export function CRMSidePanel({
           a pergunta mais comum do atendimento ("para onde esse cliente já foi?"),
           e ela não tinha resposta no painel onde a equipe atende. */}
       {contactId && !contact?.is_anonymized && <UltimasComprasDoContato contactId={contactId} />}
-
-      <Separator />
-
-      <section>
-        <h3 className="text-xs font-semibold text-text">{t("Pedidos recentes")}</h3>
-        {sectionsLoading ? (
-          <Skeleton className="mt-2 h-14 w-full" />
-        ) : orders && orders.length > 0 ? (
-          <ul className="mt-2 space-y-1.5">
-            {orders.map((o) => (
-              <li
-                key={o.id}
-                className="flex items-center justify-between rounded-md border border-border p-2 text-xs"
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1 truncate font-medium">
-                    <Receipt size={11} weight="regular" aria-hidden />
-                    {o.external_id ?? o.id.slice(0, 8)}
-                  </div>
-                  <div className="text-muted-foreground">
-                    {o.status ?? "—"} · {formatMoney(o.total_cents, o.currency)}
-                  </div>
-                </div>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <SemLista
-            vazio="Sem pedidos."
-            erro={erro}
-            onTentarDeNovo={() => setTentativa((n) => n + 1)}
-          />
-        )}
-      </section>
-
-      <Separator />
-
-      <section>
-        <h3 className="text-xs font-semibold text-text">{t("Atividade")}</h3>
-        {sectionsLoading ? (
-          <Skeleton className="mt-2 h-14 w-full" />
-        ) : activities && activities.length > 0 ? (
-          <ul className="mt-2 space-y-1.5">
-            {activities.map((a) => (
-              <li key={a.id} className="rounded-md border border-border p-2 text-xs">
-                {/* Rótulo do vocabulário único (activity-vocabulary), nunca o
-                    tipo cru: a tela e o banco divergiram justamente por manter
-                    duas listas. Marcador por ator, forma e não cor (§5). */}
-                <div className="flex items-center gap-1.5 font-medium">
-                  <span
-                    className={cn(
-                      "h-2 w-2 shrink-0",
-                      actorShape(a.actor_kind) === "filled" && "rounded-full bg-accent",
-                      actorShape(a.actor_kind) === "ring" &&
-                        "rounded-full border border-accent bg-surface",
-                      actorShape(a.actor_kind) === "dashed" &&
-                        "rounded-full border border-dashed border-border-strong",
-                    )}
-                    aria-hidden
-                  />
-                  {t(activityLabel(a.type))}
-                </div>
-                {a.reason && (
-                  <div className="mt-0.5 truncate text-muted-foreground">{t(a.reason)}</div>
-                )}
-                <div className="text-muted-foreground">
-                  {a.performed_by_name ?? t(actorLabel(a.actor_kind))} ·{" "}
-                  {shortDate(a.performed_at, localeDaData)}
-                </div>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <SemLista
-            vazio="Sem atividade."
-            erro={erro}
-            onTentarDeNovo={() => setTentativa((n) => n + 1)}
-          />
-        )}
-      </section>
-
-      <Separator />
-
-      {/* Perguntar ao acervo — a MESMA busca que a IA faz, com a origem de cada
-          trecho. Não é busca própria: o componente só pergunta e mostra, e quem
-          decide limiar/top-K é a rota, que chama `buscarConhecimento`. Colocada
-          DEPOIS das seções de trabalho: é consulta, não é o que o atendente abre
-          a conversa para fazer. */}
-      <section>
-        <h3 className="text-xs font-semibold">{t("Acervo")}</h3>
-        <p className="mt-1 mb-2 text-xs text-muted-foreground">
-          {t("Pergunte como a IA perguntaria — a resposta vem com a origem de cada trecho.")}
-        </p>
-        <AcervoSearch />
-      </section>
     </aside>
   );
 }

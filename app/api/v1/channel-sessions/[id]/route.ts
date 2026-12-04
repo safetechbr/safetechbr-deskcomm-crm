@@ -32,7 +32,7 @@ import { sincronizarAvisoDePausa } from "@/lib/channels/central-de-pausa";
 import { desfazerWebhookDoNumero } from "@/lib/channels/meta/webhook-override";
 import { numeroObservadoDaSessao } from "@/lib/channels/numero-observado";
 import { apagarAssinaturaSocial } from "@/lib/channels/social/store";
-import { apagarHistoricoDoCanal } from "@/lib/channels/apagar-historico";
+import { apagarHistoricoDoCanal, contarNegociosDoCanal } from "@/lib/channels/apagar-historico";
 import { isChannelStatus } from "@/lib/schemas/channels";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -84,6 +84,12 @@ export interface ChannelDeletionImpact {
    * de propósito: são contadores derivados, que se regeneram sozinhos.
    */
   configuration: { ai_routers: number; channel_knobs: number; before_send_traces: number };
+  /**
+   * Cards/itens de funil (todos os funis) que nasceram das conversas do canal.
+   * Fora de `history`/`configuration` de propósito: não têm FK para o canal, então
+   * não decidem apagar x arquivar — só alimentam a opção "excluir também do funil".
+   */
+  funnel_items: number;
 }
 
 /** Tabelas que apontam para `channel_sessions` e cujo conteúdo decide o desfecho. */
@@ -124,7 +130,7 @@ async function loadDeletionImpact(
     return n ?? 0;
   };
 
-  const [conversations, messages, agentVersions, voiceCalls, routers, knobs, traces] =
+  const [conversations, messages, agentVersions, voiceCalls, routers, knobs, traces, funnelItems] =
     await Promise.all([
       count("conversations"),
       count("messages"),
@@ -133,6 +139,7 @@ async function loadDeletionImpact(
       count("ai_routers"),
       count("channel_knobs"),
       count("before_send_traces"),
+      contarNegociosDoCanal(admin, orgId, channelSessionId),
     ]);
 
   const history = {
@@ -150,7 +157,7 @@ async function loadDeletionImpact(
     Object.values(history).every((n) => n === 0) &&
     Object.values(configuration).every((n) => n === 0);
 
-  return { outcome: nada ? "delete" : "archive", history, configuration };
+  return { outcome: nada ? "delete" : "archive", history, configuration, funnel_items: funnelItems };
 }
 
 export async function GET(
@@ -348,8 +355,13 @@ export async function DELETE(
   // Opt-in explícito do operador: "também excluir as conversas deste canal".
   // Só vale com `delete_conversations: true` no corpo; qualquer outra coisa
   // (corpo vazio, inválido, false) mantém o arquivamento que preserva o histórico.
-  const corpo = (await req.json().catch(() => null)) as { delete_conversations?: unknown } | null;
+  // `delete_from_funnel` é independente: tira só os cards do canal de todos os funis.
+  const corpo = (await req.json().catch(() => null)) as {
+    delete_conversations?: unknown;
+    delete_from_funnel?: unknown;
+  } | null;
   const apagarConversas = corpo?.delete_conversations === true;
+  const apagarDoFunil = corpo?.delete_from_funnel === true;
 
   const impactoInicial = await loadDeletionImpact(activeOrg.orgId, id);
   let impact = impactoInicial;
@@ -510,13 +522,16 @@ export async function DELETE(
   // rota já saiu acima e nada foi perdido). Recalcula o desfecho: sem mais nada
   // pendurado a linha é apagada de vez; se sobrar configuração, arquiva.
   let historicoApagado: Awaited<ReturnType<typeof apagarHistoricoDoCanal>> | null = null;
-  if (apagarConversas) {
+  if (apagarConversas || apagarDoFunil) {
     try {
-      historicoApagado = await apagarHistoricoDoCanal(createAdminClient(), activeOrg.orgId, id);
+      historicoApagado = await apagarHistoricoDoCanal(createAdminClient(), activeOrg.orgId, id, {
+        conversas: apagarConversas,
+        funil: apagarDoFunil,
+      });
     } catch {
       return fail(
         "internal_error",
-        t("Não foi possível excluir as conversas do canal. Nada foi apagado por completo; tente novamente."),
+        t("Não foi possível excluir as conversas ou os cards do funil do canal. Nada foi apagado por completo; tente novamente."),
         500,
         { requestId },
       );

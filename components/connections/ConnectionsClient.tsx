@@ -799,6 +799,7 @@ function ExcluirCanalDialog({
   const [excluindo, setExcluindo] = useState(false);
   // Pergunta sim/não: padrão "não" (mantém o histórico, como sempre foi).
   const [apagarConversas, setApagarConversas] = useState(false);
+  const [apagarDoFunil, setApagarDoFunil] = useState(false);
   const {
     data: impact,
     isPending,
@@ -820,15 +821,21 @@ function ExcluirCanalDialog({
     setExcluindo(true);
     try {
       const querApagar = apagarConversas && (impact?.history.conversations ?? 0) > 0;
+      const querFunil = apagarDoFunil && (impact?.funnel_items ?? 0) > 0;
       const res = await apiClient.delete<{
         data: { id: string; archived: boolean; impact: ChannelDeletionImpact };
-      }>(`/api/v1/channel-sessions/${canal.id}`, querApagar ? { delete_conversations: true } : undefined);
+      }>(
+        `/api/v1/channel-sessions/${canal.id}`,
+        querApagar || querFunil
+          ? { delete_conversations: querApagar, delete_from_funnel: querFunil }
+          : undefined,
+      );
       const conversas = querApagar ? 0 : res.data.impact.history.conversations;
       toast.success(
-        querApagar
+        querApagar || querFunil
           ? res.data.archived
-            ? t("Canal removido; conversas e cards do funil excluídos. Parte da configuração continua guardada.")
-            : t("Canal, conversas e cards do funil excluídos.")
+            ? t("Canal removido; o que você marcou foi excluído. Parte da configuração continua guardada.")
+            : t("Canal removido; o que você marcou foi excluído.")
           : !res.data.archived
           ? t("Canal excluído.")
           : conversas > 0
@@ -864,7 +871,7 @@ function ExcluirCanalDialog({
               ) : (
                 <ul className="list-disc space-y-1 pl-5">
                   {frasesDoImpacto(
-                    // Com "Sim, excluir tudo" o histórico deixa de ser promessa de "continua no inbox".
+                    // Com "Excluir conversas" o histórico deixa de ser promessa de "continua no inbox".
                     apagarConversas
                       ? { ...impact, history: { ...impact.history, conversations: 0, messages: 0 } }
                       : impact,
@@ -874,41 +881,52 @@ function ExcluirCanalDialog({
                   ))}
                 </ul>
               )}
-              {impact && impact.history.conversations > 0 && (
-                <fieldset className="space-y-1 rounded-md border border-destructive/40 p-3">
+              {impact && (impact.history.conversations > 0 || impact.funnel_items > 0) && (
+                <fieldset className="space-y-2 rounded-md border border-destructive/40 p-3">
                   <legend className="px-1 text-sm font-medium text-foreground">
-                    {t("Também excluir as conversas e os cards do funil deste canal?")}
+                    {t("Também excluir deste canal:")}
                   </legend>
-                  <p className="text-xs">
-                    {`${[
-                      contar(impact.history.conversations, "conversa", "conversas", t),
-                      contar(impact.history.messages, "mensagem", "mensagens", t),
-                    ]
-                      .filter(Boolean)
-                      .join(` ${t("e")} `)}. ${t("Os cards e leads que nasceram dessas conversas saem de todos os funis.")} ${t("Isso não pode ser desfeito.")}`}
-                  </p>
-                  <div className="flex gap-4 pt-1 text-sm text-foreground">
-                    <label className="flex items-center gap-1.5">
+                  {impact.history.conversations > 0 && (
+                    <label className="flex items-start gap-2 text-sm text-foreground">
                       <input
-                        type="radio"
-                        name="apagar-conversas"
-                        checked={!apagarConversas}
-                        disabled={excluindo}
-                        onChange={() => setApagarConversas(false)}
-                      />
-                      {t("Não, manter o histórico")}
-                    </label>
-                    <label className="flex items-center gap-1.5">
-                      <input
-                        type="radio"
-                        name="apagar-conversas"
+                        type="checkbox"
+                        className="mt-1"
                         checked={apagarConversas}
                         disabled={excluindo}
-                        onChange={() => setApagarConversas(true)}
+                        onChange={(e) => setApagarConversas(e.target.checked)}
                       />
-                      {t("Sim, excluir tudo")}
+                      <span>
+                        {t("Excluir conversas")}
+                        <span className="block text-xs text-muted-foreground">
+                          {[
+                            contar(impact.history.conversations, "conversa", "conversas", t),
+                            contar(impact.history.messages, "mensagem", "mensagens", t),
+                          ]
+                            .filter(Boolean)
+                            .join(` ${t("e")} `)}
+                        </span>
+                      </span>
                     </label>
-                  </div>
+                  )}
+                  {impact.funnel_items > 0 && (
+                    <label className="flex items-start gap-2 text-sm text-foreground">
+                      <input
+                        type="checkbox"
+                        className="mt-1"
+                        checked={apagarDoFunil}
+                        disabled={excluindo}
+                        onChange={(e) => setApagarDoFunil(e.target.checked)}
+                      />
+                      <span>
+                        {t("Excluir também do funil")}
+                        <span className="block text-xs text-muted-foreground">
+                          {contar(impact.funnel_items, "card", "cards", t)}{" "}
+                          {t("deste canal saem de todos os funis.")}
+                        </span>
+                      </span>
+                    </label>
+                  )}
+                  <p className="text-xs">{t("Isso não pode ser desfeito.")}</p>
                 </fieldset>
               )}
               <p>{t("Para usar este número de novo, será preciso conectá-lo outra vez.")}</p>

@@ -17,6 +17,17 @@
  * Pendências trazem `onde` para a tela levar direto ao campo que falta. Textos em
  * português; quem mostra traduz.
  */
+import { PRAZO_DA_GARANTIA } from "./modelo-contrato";
+import { faltasDaVistoria, usaLaudoDeVistoria } from "./laudo-vistoria";
+import { faltasDaNota, temNotaPromissoria } from "./nota-promissoria";
+import { faltasDoTermoDeEntrega } from "./termo-entrega";
+import { faltasDoTermoDeRecebimento } from "./termo-recebimento";
+import {
+  pendenciasDaPessoaFiscal,
+  pendenciasDoVeiculoFiscal,
+  pessoaFiscal,
+  veiculoFiscalDaTroca,
+} from "@/lib/fiscal/rascunho";
 import {
   documentoValido,
   resumoDaNegociacao,
@@ -38,13 +49,7 @@ export type LugarDaPendencia =
  * ("Comprador › Informe a profissão do cliente.").
  */
 export type SetorDoPdv =
-  | "Loja"
-  | "Comprador"
-  | "Veículo"
-  | "Troca"
-  | "Pagamento"
-  | "Entrega e transferência"
-  | "Contrato";
+  "Loja" | "Comprador" | "Veículo" | "Troca" | "Pagamento" | "Entrega e transferência" | "Contrato";
 
 export interface PendenciaDoDocumento {
   onde: LugarDaPendencia;
@@ -78,6 +83,8 @@ export interface BlocosDaOperacao {
   cartao: boolean;
   /** Promissória, crediário, boleto ou cheque: a loja recebe depois. */
   parcelas_a_loja: boolean;
+  /** Algum valor fica para depois da assinatura: parcelas, financiamento, consórcio ou data futura. */
+  saldo_posterior: boolean;
 }
 
 export interface ValoresDaOperacao {
@@ -118,6 +125,20 @@ export interface RetratoDaOperacao {
   valores: ValoresDaOperacao;
   eventos: EventosDaOperacao;
   pendencias: PendenciaDoDocumento[];
+  /**
+   * O que falta no termo de entrega (venda). Fica fora de `pendencias`: o termo
+   * é preenchido no ato da entrega, que pode ser depois da assinatura, e não
+   * deve fazer a minuta do contrato.
+   */
+  termo_entrega?: PendenciaDoDocumento[];
+  /** O que falta no termo de recebimento do VEÍCULO EM PAGAMENTO; aviso, como o termo de entrega. */
+  termo_recebimento?: PendenciaDoDocumento[];
+  /**
+   * O que impede emitir as notas promissórias. Presente só quando a venda tem
+   * promissória ou crediário. Fica fora de `pendencias`: a nota não faz a
+   * minuta do contrato.
+   */
+  nota_promissoria?: PendenciaDoDocumento[];
 }
 
 const vazio = (v: unknown) => v == null || String(v).trim() === "";
@@ -148,8 +169,11 @@ const CAMPOS_DE_ENTREGA = new Set([
   "entrega_hora",
   "recebimento_troca_em",
   "recebimento_troca_hora",
+  "entrega_km",
+  "entrega_chaves",
+  "recebimento_troca_km",
+  "recebimento_troca_chaves",
   "transferencia_taxas_por",
-  "transferencia_prazo_dias",
   "transferencia_conta_de",
   "despachante_cents",
 ]);
@@ -167,6 +191,7 @@ export function setorDaPendencia(onde: LugarDaPendencia, campo?: string): SetorD
     case "pagamentos":
       return "Pagamento";
     case "contrato":
+      if (campo === "recebimento_troca_em" || campo === "recebimento_troca_hora") return "Troca";
       return campo && CAMPOS_DE_ENTREGA.has(campo) ? "Entrega e transferência" : "Contrato";
   }
 }
@@ -208,7 +233,21 @@ export function retratoDaOperacao(n: Negociacao): RetratoDaOperacao {
     consorcio: formas.has("consorcio"),
     cartao: formas.has("cartao_credito") || formas.has("cartao_debito"),
     parcelas_a_loja: PARCELAS_A_LOJA.some((f) => formas.has(f)),
+    saldo_posterior: false,
   };
+  const assinatura = (n.contrato?.assinatura_em ?? "").slice(0, 10);
+  blocos.saldo_posterior =
+    venda &&
+    (blocos.parcelas_a_loja ||
+      blocos.financiamento_bancario ||
+      blocos.consorcio ||
+      n.pagamentos.some(
+        (p) =>
+          p.valor_cents > 0 &&
+          [p.data_pagamento, p.primeiro_vencimento].some(
+            (d) => !!d && !!assinatura && d.slice(0, 10) > assinatura,
+          ),
+      ));
 
   const faltas: Falta[] = [];
   const contrato = n.contrato ?? null;
@@ -300,6 +339,10 @@ export function retratoDaOperacao(n: Negociacao): RetratoDaOperacao {
       telefone: "o telefone do cliente",
       email: "o e-mail do cliente",
       ...(comprador === "pessoa_fisica" ? { nascimento: "a data de nascimento do cliente" } : {}),
+      // Anexo de indicação do condutor: sem CNH sai em branco (o condutor pode ser outro).
+      ...(venda && comprador === "pessoa_fisica"
+        ? { cnh: "a CNH do cliente (indicação de condutor)" }
+        : {}),
     },
     "aviso",
   );
@@ -436,8 +479,72 @@ export function retratoDaOperacao(n: Negociacao): RetratoDaOperacao {
     if (venda)
       exigir(faltas, "contrato", contrato, {
         transferencia_taxas_por: "quem paga as taxas de transferência",
-        transferencia_prazo_dias: "o prazo para a entrega do documento de transferência",
       });
+    // Termos de entrega e de recebimento: km e chaves no ato (km cai na do cadastro).
+    exigir(faltas, "contrato", contrato, { entrega_chaves: "o número de chaves entregues" });
+    if (vazio(contrato.entrega_km) && vazio(v.km) && vazio(contrato.vistoria?.km))
+      exigir(faltas, "contrato", contrato, { entrega_km: "a quilometragem na entrega" });
+    if (troca) {
+      exigir(faltas, "contrato", contrato, {
+        recebimento_troca_chaves: "o número de chaves recebidas com o veículo da troca",
+      });
+      if (vazio(contrato.recebimento_troca_km) && vazio(troca.km))
+        exigir(faltas, "contrato", contrato, {
+          recebimento_troca_km: "a quilometragem do veículo da troca no recebimento",
+        });
+    }
+    // Anexo do estado do veículo: conferido na assinatura. Venda nova usa o laudo de vistoria.
+    const estado = contrato.estado_veiculo ?? {};
+    if (venda && usaLaudoDeVistoria(contrato))
+      for (const f of faltasDaVistoria(contrato.vistoria ?? {}, {
+        temRepresentante: !vazio(contrato.representante_nome),
+        entregaKm: contrato.entrega_km ?? undefined,
+      }))
+        faltas.push({
+          onde: "contrato",
+          campo: f.campo,
+          gravidade: "bloqueia",
+          mensagem: f.mensagem,
+        });
+    else
+      for (const [k, rotulo] of [
+        ["lataria", "o estado da lataria e pintura"],
+        ["interior", "o estado do interior"],
+        ["pneus", "o estado dos pneus"],
+        ["itens", "os itens e acessórios do veículo"],
+      ] as const)
+        if (vazio(estado[k]))
+          faltas.push({
+            onde: "contrato",
+            campo: `estado_veiculo.${k}`,
+            gravidade: "bloqueia",
+            mensagem: `Informe ${rotulo}.`,
+          });
+    // Termo de garantia: só existe com garantia contratual, e então nada sai em branco.
+    const g = contrato.garantia_contratual;
+    if (g) {
+      if (!PRAZO_DA_GARANTIA.test(g.prazo ?? ""))
+        faltas.push({
+          onde: "contrato",
+          campo: "garantia_contratual.prazo",
+          gravidade: "bloqueia",
+          mensagem: "Informe o prazo da garantia com número e unidade (ex.: 3 meses).",
+        });
+      if (vazio(g.componentes))
+        faltas.push({
+          onde: "contrato",
+          campo: "garantia_contratual.componentes",
+          gravidade: "bloqueia",
+          mensagem: "Informe os componentes cobertos pela garantia.",
+        });
+      if (vazio(contrato.empresa?.telefone) && vazio(contrato.empresa?.email))
+        faltas.push({
+          onde: "empresa",
+          campo: "telefone",
+          gravidade: "bloqueia",
+          mensagem: "Informe o telefone ou o e-mail da loja: é o contato para acionar a garantia.",
+        });
+    }
     if (blocos.quitacao_da_troca)
       exigir(faltas, "contrato", contrato, {
         quitacao_troca_prazo_dias: "o prazo para a loja quitar o financiamento da troca",
@@ -456,9 +563,13 @@ export function retratoDaOperacao(n: Negociacao): RetratoDaOperacao {
         consulta_debitos_em: "a data da consulta de débitos no Detran",
         test_drive: "se o comprador fez o test-drive",
         entrega_hora: "o horário da entrega do veículo",
-        ...(troca ? { recebimento_troca_hora: "o horário do recebimento do veículo da troca" } : {}),
-        // A cláusula de inadimplemento imprime o percentual em toda venda.
-        ...(venda ? { retencao_percentual_mes: "o percentual de retenção por mês de uso" } : {}),
+        ...(troca
+          ? { recebimento_troca_hora: "o horário do recebimento do veículo da troca" }
+          : {}),
+        // A cláusula 7.2 (fruição) só existe quando há saldo depois da assinatura.
+        ...(blocos.saldo_posterior
+          ? { taxa_fruicao: "a taxa de fruição mensal (configuração da loja)" }
+          : {}),
       },
       "aviso",
     );
@@ -487,6 +598,39 @@ export function retratoDaOperacao(n: Negociacao): RetratoDaOperacao {
       quitacao: { situacao: "nao_rastreada" },
     },
     pendencias: faltas.map((f) => ({ ...f, setor: setorDaPendencia(f.onde, f.campo) })),
+    ...(venda
+      ? {
+          termo_entrega: faltasDoTermoDeEntrega(contrato?.termo_entrega ?? {}).map((f) => ({
+            onde: "contrato" as const,
+            campo: f.campo,
+            gravidade: "aviso" as const,
+            mensagem: f.mensagem,
+            setor: "Entrega e transferência" as const,
+          })),
+        }
+      : {}),
+    ...(venda && blocos.troca
+      ? {
+          termo_recebimento: faltasDoTermoDeRecebimento(contrato?.termo_recebimento ?? {}, {
+            hora: contrato?.recebimento_troca_hora,
+            km: contrato?.recebimento_troca_km,
+          }).map((f) => ({
+            onde: "contrato" as const,
+            campo: f.campo,
+            gravidade: "aviso" as const,
+            mensagem: f.mensagem,
+            setor: "Entrega e transferência" as const,
+          })),
+        }
+      : {}),
+    ...(temNotaPromissoria(n)
+      ? {
+          nota_promissoria: faltasDaNota(n).map((f) => {
+            const onde = f.campo.split(".")[0] as LugarDaPendencia;
+            return { onde, campo: f.campo, gravidade: "bloqueia" as const, mensagem: f.mensagem, setor: setorDaPendencia(onde, f.campo) };
+          }),
+        }
+      : {}),
   };
 }
 
@@ -518,7 +662,28 @@ export function faltandoParaConcluir(
   if (n.tipo === "venda")
     for (const p of retratoDaOperacao(n).pendencias)
       if (p.gravidade === "bloqueia")
-        add({ setor: p.setor, onde: p.onde, ...(p.campo ? { campo: p.campo } : {}), mensagem: p.mensagem });
+        add({
+          setor: p.setor,
+          onde: p.onde,
+          ...(p.campo ? { campo: p.campo } : {}),
+          mensagem: p.mensagem,
+        });
+  if (n.tipo === "venda" && n.troca) {
+    const troca = n.troca;
+    const jaPendente = (onde: LugarDaPendencia, campo: string) =>
+      out.some((f) => f.onde === onde && f.campo === campo);
+    for (const f of pendenciasDaPessoaFiscal(pessoaFiscal(troca.remetente ?? n.cliente), true)) {
+      const campo =
+        f.campo === "logradouro" ? "endereco" : f.campo === "municipio" ? "cidade" : f.campo;
+      if (troca.remetente || !jaPendente("cliente", campo))
+        add({ setor: "Troca", onde: "troca", campo: `remetente.${campo}`, mensagem: f.mensagem });
+    }
+    const veiculo = veiculoFiscalDaTroca(troca, n.contrato?.recebimento_troca_km);
+    for (const f of pendenciasDoVeiculoFiscal(veiculo)) {
+      if (f.campo === "km" && jaPendente("contrato", "recebimento_troca_km")) continue;
+      if (!jaPendente("troca", f.campo)) add({ setor: "Troca", onde: "troca", ...f });
+    }
+  }
   for (const m of pendenciasDeCaixa) add({ ...lugarDaPendenciaDeCaixa(m), mensagem: m });
   return out;
 }
@@ -528,7 +693,13 @@ function lugarDaPendenciaDeCaixa(m: string): Omit<FaltaParaConcluir, "mensagem">
   if (/do cliente/.test(m))
     return { setor: "Comprador", onde: "cliente", campo: /nome/.test(m) ? "nome" : "documento" };
   if (/da troca/.test(m)) return { setor: "Troca", onde: "troca", campo: "modelo" };
-  if (/veículo/.test(m)) return { setor: "Veículo", onde: "veiculo", campo: /estoque/.test(m) ? "veiculo_id" : "modelo" };
-  if (/preço|valor da compra/.test(m)) return { setor: "Veículo", onde: "veiculo", campo: "valor_cents" };
+  if (/veículo/.test(m))
+    return {
+      setor: "Veículo",
+      onde: "veiculo",
+      campo: /estoque/.test(m) ? "veiculo_id" : "modelo",
+    };
+  if (/preço|valor da compra/.test(m))
+    return { setor: "Veículo", onde: "veiculo", campo: "valor_cents" };
   return { setor: "Pagamento", onde: "pagamentos" };
 }

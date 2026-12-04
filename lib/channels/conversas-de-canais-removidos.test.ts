@@ -7,9 +7,11 @@ vi.mock("./apagar-historico", () => ({
     chamadas_de_voz: 0,
     conversas: id === "c1" ? 3 : 1,
   })),
+  idsDeCardsSemConversa: vi.fn(async () => ["orfao-1", "orfao-2"]),
+  apagarCards: vi.fn(async (_a: unknown, _o: string, ids: string[]) => ids.length),
 }));
 
-import { apagarHistoricoDoCanal } from "./apagar-historico";
+import { apagarCards, apagarHistoricoDoCanal } from "./apagar-historico";
 import {
   apagarSobrasDeCanaisRemovidos,
   listarSobrasDeCanaisRemovidos,
@@ -73,7 +75,9 @@ describe("conversas de canais removidos", () => {
     });
     const r = await apagarSobrasDeCanaisRemovidos(admin, "org1");
     expect(r.canais).toBe(2);
-    expect(r.total).toEqual({ negocios: 5, mensagens: 7, chamadas_de_voz: 0, conversas: 4 });
+    // 4 + 1 dos canais, mais os 2 cards que já estavam sem conversa.
+    expect(r.total).toEqual({ negocios: 7, mensagens: 7, chamadas_de_voz: 0, conversas: 4 });
+    expect(apagarCards).toHaveBeenCalledWith(admin, "org1", ["orfao-1", "orfao-2"]);
     expect(apagarHistoricoDoCanal).not.toHaveBeenCalledWith(admin, "org1", "c3");
   });
 });

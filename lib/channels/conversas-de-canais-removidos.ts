@@ -1,7 +1,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
-import { apagarHistoricoDoCanal, type HistoricoApagado } from "./apagar-historico";
+import {
+  apagarCards,
+  apagarHistoricoDoCanal,
+  idsDeCardsSemConversa,
+  type HistoricoApagado,
+} from "./apagar-historico";
 
 /**
  * CONVERSAS QUE SOBRARAM DE CANAIS JÁ REMOVIDOS.
@@ -82,5 +87,7 @@ export async function apagarSobrasDeCanaisRemovidos(
     total.chamadas_de_voz += feito.chamadas_de_voz;
     total.conversas += feito.conversas;
   }
+  // Depois dos canais: cards que já estavam sem conversa (exclusão antiga).
+  total.negocios += await apagarCards(admin, orgId, await idsDeCardsSemConversa(admin, orgId));
   return { canais: sobras.length, total };
 }

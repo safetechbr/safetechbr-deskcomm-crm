@@ -67,6 +67,18 @@ const ANON_PERMITIDO: readonly Excecao[] = [];
  */
 const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
   {
+    fn: "fn_encerrar_minha_sessao(uuid)",
+    razao: "app/actions/settings/encerrarSessao.ts usa createClient da sessão (Configurações › Segurança). O corpo só apaga de auth.sessions onde user_id = auth.uid(), recusa sem auth.uid() e recusa a sessão atual (session_id do JWT): a pessoa só encerra os próprios aparelhos. Migration 9046.",
+  },
+  {
+    fn: "fn_excluir_negociacao_de_veiculo(uuid,text)",
+    razao: "DELETE app/api/v1/pdv/negociacoes/[id]/route.ts usa createClient da sessão. O corpo trava a linha, exige membership na organização da negociação E manager (ou platform admin full), motivo com 3+ caracteres, e estorna o financeiro pago em vez de apagar. Migration 9044.",
+  },
+  {
+    fn: "fn_pdv_liberar_reservas_vencidas(uuid)",
+    razao: "GET app/api/v1/veiculos/route.ts chama pela sessão antes de listar o estoque (sem cron). Com auth.uid() presente, recusa organização de que a pessoa não é membro; o efeito é só devolver a 'disponivel' carro cuja reserva do PDV já venceu, nada escolhido por quem chama. Migration 9048.",
+  },
+  {
     fn: "fn_reservar_veiculo(uuid,uuid,uuid,integer,timestampwithtimezone)",
     razao: "POST app/api/v1/veiculos/[id]/reserva/route.ts usa createClient da sessão. Definer permite ao agent reservar sem UPDATE de preço/status. Revalida auth.uid, membership e agent na organização, prazo máximo 24h e veículo/conversa da organização; FOR UPDATE serializa a disputa. Invariantes em reserva-de-veiculo.test.ts.",
   },

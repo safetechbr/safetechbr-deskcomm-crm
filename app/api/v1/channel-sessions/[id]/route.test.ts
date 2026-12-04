@@ -344,16 +344,45 @@ describe("DELETE /api/v1/channel-sessions/[id]", () => {
     expect(db.eventos).toEqual([
       "waha:logout",
       "waha:delete",
-      "delete:crm_leads",
       "delete:messages",
       "delete:voice_calls",
       "delete:conversations",
       "delete:channel_sessions",
     ]);
-    expect(db.linhas("crm_leads")).toEqual([]); // card do funil não sobra
+    expect(db.linhas("crm_leads")).toHaveLength(1); // funil é opção independente: só conversas não toca nos cards
     for (const e of db.escritas.filter((e) => e.table !== "channel_sessions"))
       expect(e.filtros).toContainEqual(["organization_id", ORG]);
     expect(audit).toHaveBeenCalledWith(expect.objectContaining({ action: "channel.deleted" }));
+  });
+
+  it("só delete_from_funnel:true → apaga só os cards; conversas e canal ficam (arquiva)", async () => {
+    authOk();
+    const db = makeDb({
+      rows: {
+        conversations: [{ id: "c1", organization_id: ORG, channel_session_id: CANAL }],
+        crm_lead_activities: [
+          { lead_id: "l1", organization_id: ORG, type: "lead_created", source_module: "canal.ingest", source_id: "c1" },
+        ],
+        crm_leads: [
+          { id: "l1", organization_id: ORG, retomado_de_lead_id: null },
+          { id: "l-outro-canal", organization_id: ORG, retomado_de_lead_id: null },
+        ],
+      },
+    });
+    wahaOk(db);
+    const { DELETE } = await import("./route");
+    const req = new NextRequest(`http://localhost/api/v1/channel-sessions/${CANAL}`, {
+      method: "DELETE",
+      body: JSON.stringify({ delete_from_funnel: true }),
+      headers: { "content-type": "application/json" },
+    });
+    const res = await DELETE(req, ctx());
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).data.archived).toBe(true);
+    expect(db.eventos).toEqual(["waha:logout", "waha:delete", "delete:crm_leads", "update:channel_sessions"]);
+    expect(db.linhas("crm_leads").map((l) => l.id)).toEqual(["l-outro-canal"]);
+    expect(db.linhas("conversations")).toHaveLength(1);
   });
 
   it("corpo ausente ou delete_conversations:false → não apaga histórico (arquiva)", async () => {
@@ -667,6 +696,7 @@ describe("GET /api/v1/channel-sessions/[id]", () => {
       outcome: "archive",
       history: { conversations: 1, messages: 0, agent_versions: 0, voice_calls: 2 },
       configuration: { ai_routers: 1, channel_knobs: 0, before_send_traces: 0 },
+      funnel_items: 0,
     });
   });
 

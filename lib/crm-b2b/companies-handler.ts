@@ -49,7 +49,8 @@ export async function listCompaniesHandler(
     .limit(limit + 1);
 
   if (opts.search?.trim()) {
-    const s = `%${opts.search.trim()}%`;
+    // Limpo de vírgula/parêntese/%: entra num filtro `or` do PostgREST.
+    const s = `%${opts.search.replace(/[,()%*\\]/g, " ").trim()}%`;
     q = q.or(`trade_name.ilike.${s},legal_name.ilike.${s},cnpj.ilike.${s},normalized_cnpj.ilike.${s}`);
   }
 

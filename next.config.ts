@@ -75,6 +75,9 @@ const nextConfig: NextConfig = {
       "./node_modules/.pnpm/pdfjs-dist@*/node_modules/pdfjs-dist/**",
     ],
   },
+  // Dev: `localhost:3000` pode cair em outro projeto (IPv6); sem isto o Next
+  // bloqueia os assets de dev em 127.0.0.1 e a página não hidrata.
+  allowedDevOrigins: ["127.0.0.1"],
   reactStrictMode: true,
   poweredByHeader: false,
   // typedRoutes moved out of experimental in Next 15.5+
@@ -107,6 +110,28 @@ const nextConfig: NextConfig = {
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Content-Security-Policy", value: "frame-ancestors 'self' http://localhost:5173 https://app.safetechbr.com" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          // Navegador só fala HTTPS com o domínio por 1 ano: fecha o rebaixamento
+          // para HTTP em Wi-Fi hostil antes do redirect do Caddy.
+          { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
+          // Report-Only: só registra violações no console, não bloqueia nada.
+          // Sem frame-ancestors: o embed (localhost:5173, app.safetechbr.com) é
+          // controlado pelo Content-Security-Policy acima.
+          // shortcut: política larga (connect/img https:), apertar e trocar para
+          // `Content-Security-Policy` depois de uma semana sem violação legítima.
+          {
+            key: "Content-Security-Policy-Report-Only",
+            value: [
+              "default-src 'self'",
+              "script-src 'self' 'unsafe-inline'",
+              "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+              "img-src 'self' data: blob: https:",
+              "font-src 'self' data: https://fonts.gstatic.com",
+              "connect-src 'self' https: wss:",
+              "media-src 'self' data: blob: https:",
+              "object-src 'none'",
+              "base-uri 'self'",
+            ].join("; "),
+          },
           // microphone=(self): o gravador de voz do composer (PTT estilo WhatsApp)
           // usa getUserMedia({audio}); microphone=() bloquearia em TODA origem,
           // inclusive a própria — daria "microphone is not allowed in this document".

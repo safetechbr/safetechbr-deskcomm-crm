@@ -179,6 +179,9 @@ const schema = z.object({
    */
   AI_CRED_AES_KEY: required("AI_CRED_AES_KEY"),
 
+  /** Token de revenda da Focus NFe (cadastro de empresa/certificado). Vazio = módulo fiscal sem cadastro. */
+  FOCUS_TOKEN_REVENDA: z.string().optional().default(""),
+
   // Postgres direto do Supabase (Settings → Database) — só as rotas de skills
   // instaláveis (import/install) usam `pg` cru (mesmo pool do agent-engine).
   SUPABASE_DB_URL: required("SUPABASE_DB_URL"),
@@ -441,6 +444,8 @@ const schema = z.object({
    */
   RESEND_API_KEY: z.string().optional().default(""),
   RESEND_FROM_EMAIL: z.string().optional().default(""),
+  /** Token da API Placas (apiplacas.com.br), para preencher o veículo pela placa. Vazio = consulta desligada. */
+  APIPLACAS_TOKEN: z.string().optional().default(""),
 
   /**
    * SMTP — o SEGUNDO transporte de e-mail, ao lado da Resend, nunca no lugar

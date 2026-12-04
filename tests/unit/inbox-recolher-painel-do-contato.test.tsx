@@ -138,7 +138,9 @@ vi.mock("@/components/inbox/ConversationList", () => ({ ConversationList: () => 
 vi.mock("@/components/inbox/InboxFilters", () => ({ InboxFilters: () => null }));
 vi.mock("@/components/inbox/ChatThread", () => ({ ChatThread: () => null }));
 vi.mock("@/components/inbox/Composer", () => ({ Composer: () => null }));
-vi.mock("@/components/inbox/ConversationHeader", () => ({ ConversationHeader: () => null }));
+vi.mock("@/components/inbox/ConversationHeader", () => ({
+  ConversationHeader: ({ acaoDaFicha }: { acaoDaFicha?: React.ReactNode }) => acaoDaFicha ?? null,
+}));
 vi.mock("@/components/inbox/RetentionNotice", () => ({ RetentionNotice: () => null }));
 vi.mock("@/components/inbox/InboxKeyboardShortcuts", () => ({ InboxKeyboardShortcuts: () => null }));
 vi.mock("@/components/inbox/ShortcutsHelpDialog", () => ({ ShortcutsHelpDialog: () => null }));
@@ -214,9 +216,30 @@ const botaoRecolher = () => screen.getByRole("button", { name: "Recolher painel 
 const botaoExpandir = () => screen.getByRole("button", { name: "Expandir painel do contato" });
 
 describe("Inbox — recolher o painel do contato (#3004)", () => {
+  it("na faixa md, o botão Ficha abre a ficha como terceira coluna (e fecha de novo)", async () => {
+    const larguraAnterior = window.innerWidth;
+    window.innerWidth = 1097;
+    try {
+      montar();
+      const gatilho = await screen.findByRole("button", { name: "Ficha" });
+      expect(gatilho).toHaveAttribute("aria-pressed", "false");
+      await userEvent.click(gatilho);
+      expect(gatilho).toHaveAttribute("aria-pressed", "true");
+      // Coluna, não gaveta: nenhum diálogo, e a grade ganha a terceira trilha.
+      expect(screen.queryByRole("dialog", { name: "Ficha do contato" })).toBeNull();
+      await waitFor(() => expect(grade().style.gridTemplateColumns).toBe("240px minmax(0,1fr) 260px"));
+      await userEvent.click(gatilho);
+      expect(gatilho).toHaveAttribute("aria-pressed", "false");
+      // Abrir/fechar no md é local: não grava a preferência do painel.
+      expect(togglePainelDoContato).not.toHaveBeenCalled();
+    } finally {
+      window.innerWidth = larguraAnterior;
+    }
+  });
+
   it("aberto: o painel desenha o conteúdo e o controle no alto", async () => {
     montar();
-    await screen.findByTestId("inbox-demandas");
+    await screen.findByTestId("estoque-da-conversa");
     expect(screen.queryByTestId("inbox-painel-recolhido")).toBeNull();
     expect(grade().className).toContain(trilhaDaFicha);
     expect(grade().className).not.toContain(trilhaDoTrilho);
@@ -227,12 +250,12 @@ describe("Inbox — recolher o painel do contato (#3004)", () => {
   it("clicar recolhe o painel inteiro: só o trilho fica, e a conversa ganha a largura", async () => {
     const user = userEvent.setup();
     montar();
-    await screen.findByTestId("inbox-demandas");
+    await screen.findByTestId("estoque-da-conversa");
 
     await user.click(botaoRecolher());
 
     // O conteúdo do painel sumiu — não é uma seção interna, é o painel todo.
-    expect(screen.queryByTestId("inbox-demandas")).toBeNull();
+    expect(screen.queryByTestId("estoque-da-conversa")).toBeNull();
     expect(screen.queryByText("Leads recentes")).toBeNull();
     // E ficou o trilho, com a porta de volta.
     expect(screen.getByTestId("inbox-painel-recolhido")).toBeInTheDocument();
@@ -248,7 +271,7 @@ describe("Inbox — recolher o painel do contato (#3004)", () => {
   it("clicar de novo traz o painel de volta, com a ficha na largura de antes", async () => {
     const user = userEvent.setup();
     montar();
-    await screen.findByTestId("inbox-demandas");
+    await screen.findByTestId("estoque-da-conversa");
 
     await user.click(botaoRecolher());
     await waitFor(() => expect(screen.getByTestId("inbox-painel-recolhido")).toBeInTheDocument());
@@ -257,7 +280,7 @@ describe("Inbox — recolher o painel do contato (#3004)", () => {
 
     // O painel inteiro volta.
     expect(screen.queryByTestId("inbox-painel-recolhido")).toBeNull();
-    expect(await screen.findByTestId("inbox-demandas")).toBeInTheDocument();
+    expect(await screen.findByTestId("estoque-da-conversa")).toBeInTheDocument();
     await waitFor(() => expect(grade().className).toContain(trilhaDaFicha));
     expect(grade().className).not.toContain(trilhaDoTrilho);
     // Segundo clique: grava o estado ATUAL já recolhido.
@@ -270,7 +293,7 @@ describe("Inbox — recolher o painel do contato (#3004)", () => {
     // depois da hidratação.
     montar(true);
     expect(await screen.findByTestId("inbox-painel-recolhido")).toBeInTheDocument();
-    expect(screen.queryByTestId("inbox-demandas")).toBeNull();
+    expect(screen.queryByTestId("estoque-da-conversa")).toBeNull();
     expect(grade().className).toContain(trilhaDoTrilho);
     // Nada foi gravado só por abrir a tela.
     expect(togglePainelDoContato).not.toHaveBeenCalled();
@@ -279,7 +302,7 @@ describe("Inbox — recolher o painel do contato (#3004)", () => {
   it("a divisória da ficha some quando não há ficha para ajustar", async () => {
     const user = userEvent.setup();
     montar();
-    await screen.findByTestId("inbox-demandas");
+    await screen.findByTestId("estoque-da-conversa");
     // Duas alças abertas (lista + ficha).
     expect(screen.getAllByRole("separator")).toHaveLength(2);
 
