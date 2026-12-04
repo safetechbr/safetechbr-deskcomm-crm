@@ -100,13 +100,36 @@ async function idsDosNegociosDoCanal(admin: SupabaseClient, orgId: string, conve
   return [...negocios];
 }
 
+/**
+ * Quantos cards/itens de funil (em TODOS os funis) nasceram das conversas do
+ * canal — a contagem do diálogo de exclusão e o que `opcoes.funil` apaga.
+ */
+export async function contarNegociosDoCanal(
+  admin: SupabaseClient,
+  orgId: string,
+  channelSessionId: string,
+): Promise<number> {
+  const conversas = await idsDasConversas(admin, orgId, channelSessionId);
+  return (await idsDosNegociosDoCanal(admin, orgId, conversas)).length;
+}
+
+/**
+ * `funil` e `conversas` são independentes. `funil` tira os cards de todos os
+ * funis e deixa as conversas; `conversas` apaga mensagens/chamadas/conversas e
+ * deixa os cards (a ligação card→conversa é só a atividade `lead_created`, sem
+ * FK, então apagar a conversa não derruba o card). Os ids dos cards são lidos
+ * ANTES de apagar as conversas. Sem `opcoes` (rota social), apaga tudo.
+ */
 export async function apagarHistoricoDoCanal(
   admin: SupabaseClient,
   orgId: string,
   channelSessionId: string,
+  opcoes: { conversas: boolean; funil: boolean } = { conversas: true, funil: true },
 ): Promise<HistoricoApagado> {
   const conversasDoCanal = await idsDasConversas(admin, orgId, channelSessionId);
-  const idsDosNegocios = await idsDosNegociosDoCanal(admin, orgId, conversasDoCanal);
+  const idsDosNegocios = opcoes.funil
+    ? await idsDosNegociosDoCanal(admin, orgId, conversasDoCanal)
+    : [];
 
   let negocios = 0;
   for (const lote of emLotes(idsDosNegocios)) {
@@ -128,6 +151,7 @@ export async function apagarHistoricoDoCanal(
     if (error) throw new Error(`Não foi possível apagar ${tabela}: ${error.message}`);
     return count ?? 0;
   };
+  if (!opcoes.conversas) return { negocios, mensagens: 0, chamadas_de_voz: 0, conversas: 0 };
   const mensagens = await apagar("messages");
   const chamadas_de_voz = await apagar("voice_calls");
   const conversas = await apagar("conversations");

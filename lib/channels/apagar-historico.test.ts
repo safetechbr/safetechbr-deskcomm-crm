@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { apagarHistoricoDoCanal } from "./apagar-historico";
+import { apagarHistoricoDoCanal, contarNegociosDoCanal } from "./apagar-historico";
 
 type Chamada = {
   tabela: string;
@@ -72,6 +72,29 @@ describe("apagarHistoricoDoCanal", () => {
     expect(deletes.map((c) => c.tabela)).toEqual(["crm_leads", "messages", "voice_calls", "conversations"]);
     for (const c of deletes) expect(c.eq.organization_id).toBe("org-1");
     for (const c of deletes.slice(1)) expect(c.eq.channel_session_id).toBe("canal-1");
+  });
+
+  it("só funil: apaga os cards e não toca em mensagens, chamadas nem conversas", async () => {
+    const { admin, chamadas } = fakeAdmin();
+    const r = await apagarHistoricoDoCanal(admin, "org-1", "canal-1", { conversas: false, funil: true });
+    expect(r).toEqual({ negocios: 3, mensagens: 0, chamadas_de_voz: 0, conversas: 0 });
+    expect(chamadas.filter((c) => c.op === "delete").map((c) => c.tabela)).toEqual(["crm_leads"]);
+  });
+
+  it("só conversas: não apaga card nenhum", async () => {
+    const { admin, chamadas } = fakeAdmin();
+    const r = await apagarHistoricoDoCanal(admin, "org-1", "canal-1", { conversas: true, funil: false });
+    expect(r.negocios).toBe(0);
+    expect(chamadas.filter((c) => c.op === "delete").map((c) => c.tabela)).toEqual([
+      "messages",
+      "voice_calls",
+      "conversations",
+    ]);
+  });
+
+  it("contarNegociosDoCanal conta só os cards do canal (com retomadas e cópias)", async () => {
+    const { admin } = fakeAdmin();
+    expect(await contarNegociosDoCanal(admin, "org-1", "canal-1")).toBe(3);
   });
 
   it("não deixa card do funil de pé: todo negócio nascido do canal entra no delete", async () => {
