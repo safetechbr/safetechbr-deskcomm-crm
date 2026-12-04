@@ -68324,6 +68324,50 @@ comment on table public.crm_saved_views is
 
 notify pgrst, 'reload schema';
 
+-- ---- leitura de crm_leads resolve a visibilidade uma vez por consulta (migration 9702) ----
+create or replace function public.fn_alcance_de_negocios_por_org()
+returns table (organization_id uuid, alcance text)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select uo.organization_id,
+         case
+           when uo.role in ('viewer', 'manager', 'admin') then 'todos'
+           when coalesce(o.settings ->> 'visibility_mode', 'own_and_unassigned') = 'all' then 'todos'
+           when coalesce(o.settings ->> 'visibility_mode', 'own_and_unassigned') = 'own_and_unassigned' then 'sem_dono'
+           else 'proprios'
+         end
+    from public.user_organizations uo
+    join public.organizations o on o.id = uo.organization_id
+   where uo.user_id = (select auth.uid())
+     and uo.revoked_at is null;
+$$;
+
+revoke all on function public.fn_alcance_de_negocios_por_org() from public;
+revoke execute on function public.fn_alcance_de_negocios_por_org() from anon;
+grant execute on function public.fn_alcance_de_negocios_por_org() to authenticated, service_role;
+
+comment on function public.fn_alcance_de_negocios_por_org() is
+  'Por organização em que a pessoa tem vínculo ativo, o alcance dela sobre os negócios: todos, sem_dono (os sem dono, além dos seus) ou proprios. Usada pela política crm_leads_select para resolver a visibilidade uma vez por consulta. Migration 9702.';
+
+drop policy if exists crm_leads_select on public.crm_leads;
+create policy crm_leads_select on public.crm_leads
+  for select using (
+    (select public.fn_is_platform_admin())
+    or organization_id in (
+      select a.organization_id from public.fn_alcance_de_negocios_por_org() a
+       where a.alcance = 'todos')
+    or (owner_user_id is null and organization_id in (
+      select a.organization_id from public.fn_alcance_de_negocios_por_org() a
+       where a.alcance in ('todos', 'sem_dono')))
+    or (owner_user_id = (select auth.uid()) and organization_id in (
+      select a.organization_id from public.fn_alcance_de_negocios_por_org() a))
+  );
+
+notify pgrst, 'reload schema';
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria

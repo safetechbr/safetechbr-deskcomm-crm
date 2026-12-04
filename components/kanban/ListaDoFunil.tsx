@@ -91,9 +91,9 @@ function diasNaEtapa(entrou: string | null | undefined, criado: string, agora: n
  * sem alcançar esta aba, de propósito: ela filtra em memória o funil que o
  * quadro leu, e aqui esse funil não existe.
  *
- * ⚠️ Custo: filtro ou ordem fora da ordem do quadro lê o funil inteiro pela RLS.
- * Medido: ~3 s em 3.901 negócios (`.specs/features/crm-visoes-salvas/design.md`,
- * V2 e DV5). Num funil de centenas ninguém sente.
+ * Custo: filtro ou ordem fora da ordem do quadro lê o funil inteiro pela RLS. Isso
+ * custava ~3 s em 3.901 negócios (V2 e DV5 de `crm-visoes-salvas`); a migration
+ * 9702 (spec `crm-rls-leads-custo`) trouxe para 2 a 5 ms.
  *
  * ─── As colunas e o que ficou FORA ─────────────────────────────────────────
  *

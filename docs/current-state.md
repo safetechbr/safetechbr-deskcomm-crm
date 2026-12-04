@@ -99,9 +99,10 @@ correspondentes localizados no repo):
   sempre no funil inteiro; tudo vive no endereço. Visões pessoais (até 20 por funil) guardam
   filtros e ordem: `crm_saved_views` (migration 9705, RLS só do dono), rota
   `/api/v1/pipelines/[id]/saved-views`, menu "Visões". Prova de tela:
-  `tests/e2e/lista-do-funil-visoes.spec.ts`. Limite conhecido: em funis de milhares de
-  negócios, cada filtro ou ordem novos custa alguns segundos (RLS por linha; spec própria
-  pendente). Spec: `referencias/m-auto/.specs/features/crm-visoes-salvas/`.
+  `tests/e2e/lista-do-funil-visoes.spec.ts`. Spec:
+  `referencias/m-auto/.specs/features/crm-visoes-salvas/`. A leitura de `crm_leads` resolve a
+  visibilidade uma vez por consulta (migration 9702, spec `crm-rls-leads-custo`): ~4,5 s viraram
+  2 a 5 ms num funil de 3.901 negócios, medido no banco local.
 - **IA nativa** — agentes com RAG por tenant (pgvector), sentiment, handoff IA→humano,
   budget por org, MCP server interno.
 - **LGPD** — export e redact via workers, anonimização em cascata, consentimento auditado.

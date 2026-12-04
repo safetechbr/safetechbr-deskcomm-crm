@@ -13,6 +13,3 @@ Dá também para salvar uma combinação de filtros e ordem como uma visão pess
 (até 20 por funil), abri-la depois, renomeá-la e apagá-la. Se um critério salvo
 deixou de existir (por exemplo, a pessoa saiu do time), a visão abre sem ele e a
 tela avisa qual critério ficou de fora.
-
-Em funis com milhares de negócios, cada filtro ou ordem novos pode levar alguns
-segundos para responder.

@@ -39,9 +39,9 @@
  *   existem no banco (migration da tarefa V4). Até lá o predicado gerado aqui
  *   falharia no banco; por isso a rota só liga o filtro de etiqueta depois da
  *   migration.
- * - Custo: cada filtro ou ordem fora da ordem do quadro lê o funil inteiro pela
- *   RLS (`fn_can_view_lead` por linha). Medido: ~3 s em 3.901 negócios. Ver
- *   `design.md`, "Resultado de V1 e V2", e a decisão DV5.
+ * - Custo: a RLS por linha custava ~3 s em 3.901 negócios (V2 e DV5 de
+ *   `crm-visoes-salvas`). A migration 9702 (spec `crm-rls-leads-custo`) resolve a
+ *   visibilidade uma vez por consulta: medido 2 a 5 ms no mesmo funil.
  */
 import { z } from "zod";
 
