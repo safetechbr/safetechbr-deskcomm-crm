@@ -51,7 +51,8 @@ export async function gerarPacoteMensal(admin: SupabaseClient, orgId: string, co
 
   const colunas = "id, operacao, numero, chave, status, ref_provider, valor_total_cents, autorizada_em, veiculo_id, xml_storage_path";
   const { data: doMes } = await admin.from("documentos_fiscais").select(colunas)
-    .eq("organization_id", orgId).in("status", ["autorizada", "cancelada"])
+    // Só notas com valor fiscal: as de homologação (testes) não vão ao contador.
+    .eq("organization_id", orgId).eq("ambiente", "producao").in("status", ["autorizada", "cancelada"])
     .gte("autorizada_em", ini.toISOString()).lt("autorizada_em", fim.toISOString())
     .order("autorizada_em").limit(LIMITE_NOTAS);
   // Nota autorizada num mês e cancelada no seguinte: o evento pertence ao mês do cancelamento.
@@ -61,20 +62,20 @@ export async function gerarPacoteMensal(admin: SupabaseClient, orgId: string, co
   const jaNoMes = new Set((doMes ?? []).map((d) => d.id));
   const extras = [...new Set((evs ?? []).map((e) => e.documento_id as string | null).filter((i): i is string => !!i && !jaNoMes.has(i)))];
   const { data: deOutroMes } = extras.length
-    ? await admin.from("documentos_fiscais").select(colunas).eq("organization_id", orgId).eq("status", "cancelada").in("id", extras)
+    ? await admin.from("documentos_fiscais").select(colunas).eq("organization_id", orgId).eq("ambiente", "producao").eq("status", "cancelada").in("id", extras)
     : { data: [] as NonNullable<typeof doMes> };
   const docs = [...(doMes ?? []), ...(deOutroMes ?? [])];
   if (!docs.length) return { ok: false, erro: "sem_notas" };
 
   const ids = [...new Set(docs.map((d) => d.veiculo_id).filter(Boolean))] as string[];
   const { data: veic } = ids.length
-    ? await admin.from("veiculos").select("id, chassi, custo_cents").eq("organization_id", orgId).in("id", ids)
-    : { data: [] as { id: string; chassi: string | null; custo_cents: number | null }[] };
+    ? await admin.from("veiculos").select("id, chassi, custo_aquisicao, custo_cents").eq("organization_id", orgId).in("id", ids)
+    : { data: [] as { id: string; chassi: string | null; custo_aquisicao: number | null; custo_cents: number | null }[] };
   const porVeiculo = new Map((veic ?? []).map((v) => [v.id, v]));
 
   const arquivos: Record<string, Uint8Array> = {};
   const linhas = ["numero;operacao;situacao;chassi;chave;valor_nota;custo;margem"];
-  const ctx = docs.some((d) => d.status === "cancelada") ? (await carregarConfigComContexto(admin, orgId))?.ctx : null;
+  const ctx = docs.some((d) => d.status === "cancelada") ? (await carregarConfigComContexto(admin, orgId, "producao"))?.ctx : null;
   for (const d of docs) {
     let caminho = d.xml_storage_path as string | null;
     if (!caminho) {
@@ -92,8 +93,10 @@ export async function gerarPacoteMensal(admin: SupabaseClient, orgId: string, co
     }
     const v = d.veiculo_id ? porVeiculo.get(d.veiculo_id) : undefined;
     const venda = d.operacao === "SAI_VENDA" && !cancelada;
-    const margem = venda && v?.custo_cents != null && d.valor_total_cents != null ? d.valor_total_cents - v.custo_cents : null;
-    linhas.push([d.numero ?? "", d.operacao, cancelada ? "cancelada" : "autorizada", celula(v?.chassi ?? ""), d.chave ?? "", reais(d.valor_total_cents), venda ? reais(v?.custo_cents ?? null) : "", reais(margem)].join(";"));
+    // Custo fiscal = valor da NF-e de entrada; o custo do PDV só cobre carro sem entrada autorizada.
+    const custo = v ? (v.custo_aquisicao ?? v.custo_cents) : null;
+    const margem = venda && custo != null && d.valor_total_cents != null ? d.valor_total_cents - custo : null;
+    linhas.push([d.numero ?? "", d.operacao, cancelada ? "cancelada" : "autorizada", celula(v?.chassi ?? ""), d.chave ?? "", reais(d.valor_total_cents), venda ? reais(custo) : "", reais(margem)].join(";"));
   }
   arquivos["margem-por-chassi.csv"] = strToU8(`﻿${linhas.join("\r\n")}\r\n`);
   const zip = zipSync(arquivos);

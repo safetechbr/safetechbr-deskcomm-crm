@@ -34,5 +34,10 @@ export async function aplicarResultado(
     const { error: e2 } = await admin.rpc("fn_nfe_autorizada", { p_doc: doc.id });
     if (e2) throw new Error(e2.message);
   }
+  // Cancelada fora da nossa tela (painel do provedor): desfaz o efeito no veículo. Idempotente.
+  if (r.status === "cancelada" && mudou) {
+    const { error: e3 } = await admin.rpc("fn_nfe_cancelada", { p_doc: doc.id });
+    if (e3) throw new Error(e3.message);
+  }
   return mudou;
 }

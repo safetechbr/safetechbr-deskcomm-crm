@@ -17,7 +17,7 @@ export type ResultadoArquivamento = { ok: true } | { ok: false; erro: string };
 export async function arquivarDocumento(admin: SupabaseClient, orgId: string, docId: string): Promise<ResultadoArquivamento> {
   const { data: doc } = await admin
     .from("documentos_fiscais")
-    .select("id, status, ref_provider, xml_storage_path, pdf_storage_path")
+    .select("id, status, ref_provider, ambiente, xml_storage_path, pdf_storage_path")
     .eq("id", docId)
     .eq("organization_id", orgId)
     .maybeSingle();
@@ -26,7 +26,7 @@ export async function arquivarDocumento(admin: SupabaseClient, orgId: string, do
   if ((doc.status !== "autorizada" && doc.status !== "cancelada") || !doc.ref_provider) return { ok: false, erro: "nao_autorizada" };
   if (doc.xml_storage_path && doc.pdf_storage_path) return { ok: true };
 
-  const c = await carregarConfigComContexto(admin, orgId);
+  const c = await carregarConfigComContexto(admin, orgId, doc.ambiente);
   if (!c?.ctx) return { ok: false, erro: "sem_config" };
   const provider = new FocusNfeProvider();
   const patch: Record<string, string> = {};

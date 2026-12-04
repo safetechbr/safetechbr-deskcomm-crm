@@ -62,11 +62,11 @@ export async function POST(req: NextRequest) {
   if (!ref) return fail("validation_failed", "Aviso sem referência.", 422, { requestId });
 
   // O filtro por organização impede que o segredo de uma loja toque nota de outra.
-  const { data: doc } = await admin.from("documentos_fiscais").select("id, organization_id, status, rascunho, numero")
+  const { data: doc } = await admin.from("documentos_fiscais").select("id, organization_id, status, rascunho, numero, ambiente")
     .eq("organization_id", org).eq("ref_provider", ref).maybeSingle();
   if (!doc) return ok({ ignorado: "documento_desconhecido" }, { requestId });
 
-  const carregada = await carregarConfigComContexto(admin, org);
+  const carregada = await carregarConfigComContexto(admin, org, doc.ambiente as string);
   if (!carregada?.ctx) return ok({ ignorado: "loja_sem_provedor" }, { requestId });
   try {
     const r = await new FocusNfeProvider().consultarNfe(carregada.ctx, ref);

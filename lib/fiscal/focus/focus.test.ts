@@ -168,12 +168,24 @@ describe("FocusNfeProvider", () => {
     const dados = { cnpj: "12.345.678/0001-99", razaoSocial: "Loja" } as never;
     await expect(sem.cadastrarEmpresa(dados, null)).rejects.toThrow(/revenda/);
 
-    const { f, p } = setup(resp({ id: 7, token_producao: "novo" }, 201));
+    const { f, p } = setup(resp({ id: 7, token_producao: "prod", token_homologacao: "homol" }, 201));
     const r = await p.cadastrarEmpresa(dados, { pfxBase64: "QUJD", senha: "s3nha" });
     const corpo = JSON.parse(f.mock.calls[0]![1].body);
     expect(f.mock.calls[0]![0]).toBe("https://api.focusnfe.com.br/v2/empresas");
     expect(corpo.cnpj).toBe("12345678000199");
     expect(corpo.arquivo_certificado_base64).toBe("QUJD");
-    expect(r).toEqual({ empresaId: "7", token: "novo" });
+    expect(corpo.senha_certificado).toBe("s3nha");
+    expect(r).toEqual({ empresaId: "7", tokens: { producao: "prod", homologacao: "homol" } });
+  });
+
+  it("registrarWebhook: cria no ambiente do ctx e não duplica", async () => {
+    const url = "https://loja.exemplo/api/v1/webhooks/focus?s=abc";
+    const { f, p } = setup(resp([]), resp({ id: "h1" }, 201), resp([{ id: "h1", url, event: "nfe" }]));
+    await p.registrarWebhook(ctx, url);
+    expect(f.mock.calls[0]![0]).toBe("https://homologacao.focusnfe.com.br/v2/hooks");
+    expect(f.mock.calls[1]![1].method).toBe("POST");
+    expect(JSON.parse(f.mock.calls[1]![1].body)).toEqual({ cnpj: "12345678000199", event: "nfe", url });
+    await p.registrarWebhook(ctx, url);
+    expect(f).toHaveBeenCalledTimes(3);
   });
 });

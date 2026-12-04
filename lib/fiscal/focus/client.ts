@@ -41,7 +41,9 @@ export async function chamarFocus(
   let json: Record<string, unknown> = {};
   try {
     const p = texto ? JSON.parse(texto) : {};
-    if (p && typeof p === "object" && !Array.isArray(p)) json = p as Record<string, unknown>;
+    // Listas (ex.: GET /v2/hooks) chegam em `lista`.
+    if (Array.isArray(p)) json = { lista: p };
+    else if (p && typeof p === "object") json = p as Record<string, unknown>;
   } catch {
     json = { mensagem: texto.slice(0, 300) };
   }

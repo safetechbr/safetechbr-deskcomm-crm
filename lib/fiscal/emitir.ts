@@ -23,13 +23,16 @@ const falha = (code: Extract<ResultadoEmissao, { ok: false }>["code"], message: 
 
 interface DocFiscal {
   id: string; organization_id: string; operacao: OperacaoFiscal; status: string; numero: number | null;
-  ref_provider: string | null; valor_total_cents: number; data_emissao: string; negociacao_id: string | null;
+  ref_provider: string | null; ambiente: string; valor_total_cents: number; data_emissao: string; negociacao_id: string | null;
   veiculo_id: string | null; rascunho: RascunhoFiscal;
 }
 
-/** Erros que impedem emitir, sem enviar nada. Usado pela tela (para avisar antes) e pela emissão. */
+/**
+ * Erros que impedem emitir, sem enviar nada. Usado pela tela (para avisar antes) e pela emissão.
+ * `ambiente` = onde a nota vai sair: a entrada que libera a venda tem de ter saído no mesmo ambiente.
+ */
 export async function pendenciasDoDocumento(
-  admin: SupabaseClient, org: string, doc: DocFiscal, ufLoja: string,
+  admin: SupabaseClient, org: string, doc: DocFiscal, ufLoja: string, ambiente: string,
 ): Promise<{ erros: string[]; escolhida: ReturnType<typeof escolherRegra> }> {
   const r = doc.rascunho;
   const { data: regras } = await admin.from("regras_fiscais").select("*").eq("organization_id", org);
@@ -44,11 +47,15 @@ export async function pendenciasDoDocumento(
   if (doc.operacao === "SAI_VENDA") {
     if (doc.veiculo_id) {
       const { data: v } = await admin.from("veiculos").select("nfe_entrada_id").eq("id", doc.veiculo_id).eq("organization_id", org).maybeSingle();
-      entradaAutorizada = Boolean(v?.nfe_entrada_id);
+      if (v?.nfe_entrada_id) {
+        const { data: ent } = await admin.from("documentos_fiscais").select("id").eq("id", v.nfe_entrada_id)
+          .eq("organization_id", org).eq("status", "autorizada").eq("ambiente", ambiente).maybeSingle();
+        entradaAutorizada = Boolean(ent);
+      }
     }
     if (doc.negociacao_id && r.troca_placa) {
       const { data: t } = await admin.from("documentos_fiscais").select("numero, status").eq("organization_id", org)
-        .eq("negociacao_id", doc.negociacao_id).eq("operacao", "ENT_TROCA").eq("status", "autorizada").maybeSingle();
+        .eq("negociacao_id", doc.negociacao_id).eq("operacao", "ENT_TROCA").eq("status", "autorizada").eq("ambiente", ambiente).maybeSingle();
       trocaEntradaNumero = t?.numero ?? null;
     }
   }
@@ -77,7 +84,7 @@ export async function emitirDocumento(
   if (!c.logradouro || !c.numero || !c.bairro || !c.municipio || !c.cep)
     return falha("conflict", "Preencha o endereço da loja (rua, número, bairro, cidade e CEP).");
 
-  const { erros, escolhida } = await pendenciasDoDocumento(admin, org, doc, String(c.uf));
+  const { erros, escolhida } = await pendenciasDoDocumento(admin, org, doc, String(c.uf), ctx.ambiente);
   if (erros.length > 0 || !escolhida) return falha("validation_failed", erros[0] ?? "Há pendências na nota.", erros);
   const { regra } = escolhida;
   const bloqueio = bloqueioDeProducao(Number(c.crt), ctx.ambiente, regra);
@@ -88,12 +95,14 @@ export async function emitirDocumento(
     .eq("id", doc.id).eq("organization_id", org).in("status", ["rascunho", "rejeitada"]).select("id").maybeSingle();
   if (!reservada) return falha("conflict", "Esta nota já está sendo emitida.");
 
-  // Número: nota rejeitada reaproveita o dela; rascunho reserva o próximo.
-  let numero = doc.numero;
+  // Número: nota rejeitada reaproveita o dela se for do mesmo ambiente; senão reserva o próximo do ambiente.
+  // Cada ambiente tem contador próprio: os testes da homologação não abrem buraco na produção.
+  let numero = doc.ambiente === ctx.ambiente ? doc.numero : null;
   if (numero == null) {
-    const prox = Number(c.proximo_numero_nfe);
-    const { data: reservou } = await admin.from("config_fiscal_loja").update({ proximo_numero_nfe: prox + 1 })
-      .eq("id", c.id as string).eq("organization_id", org).eq("proximo_numero_nfe", prox).select("id").maybeSingle();
+    const coluna = ctx.ambiente === "producao" ? "proximo_numero_nfe" : "proximo_numero_nfe_homologacao";
+    const prox = Number(c[coluna]);
+    const { data: reservou } = await admin.from("config_fiscal_loja").update({ [coluna]: prox + 1 })
+      .eq("id", c.id as string).eq("organization_id", org).eq(coluna, prox).select("id").maybeSingle();
     if (!reservou) {
       await admin.from("documentos_fiscais").update({ status: doc.status }).eq("id", doc.id).eq("organization_id", org);
       return falha("conflict", "A numeração mudou agora há pouco. Tente de novo.");
@@ -123,7 +132,7 @@ export async function emitirDocumento(
   let infAd = regra.texto_inf_adic ?? "";
   if (doc.operacao === "SAI_VENDA" && r.troca_placa) {
     const { data: t } = await admin.from("documentos_fiscais").select("numero").eq("organization_id", org)
-      .eq("negociacao_id", doc.negociacao_id!).eq("operacao", "ENT_TROCA").eq("status", "autorizada").maybeSingle();
+      .eq("negociacao_id", doc.negociacao_id!).eq("operacao", "ENT_TROCA").eq("status", "autorizada").eq("ambiente", ctx.ambiente).maybeSingle();
     if (t?.numero != null) infAd = [infAd, observacaoDaTroca(r.troca_placa, t.numero)].filter(Boolean).join(" ");
   }
   const v = r.veiculo;

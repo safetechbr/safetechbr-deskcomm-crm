@@ -15,7 +15,8 @@ import { z } from "zod";
 import { audit } from "@/lib/audit";
 import { fail, ok } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
-import { bufToBytea, encryptKey } from "@/lib/crypto/aes_gcm";
+import { env } from "@/lib/env";
+import { colunasDoToken } from "@/lib/fiscal/config-servidor";
 import { tokenRevendaFocus } from "@/lib/fiscal/focus/token-revenda";
 import type { DadosEmpresa } from "@/lib/fiscal/provider";
 import { FocusNfeProvider } from "@/lib/fiscal/focus/provider";
@@ -66,15 +67,14 @@ export async function POST(req: NextRequest) {
     logger.warn("[fiscal/certificado] provedor recusou", { error: e instanceof Error ? e.message : "erro", requestId });
     return fail("upstream_error", e instanceof Error ? e.message : "O provedor recusou o certificado.", 502, { requestId });
   }
-  if (!resultado.token)
+  const { producao, homologacao } = resultado.tokens;
+  if (!producao && !homologacao)
     return fail("upstream_error", "O provedor não devolveu o acesso da empresa.", 502, { requestId });
 
-  const enc = encryptKey(resultado.token);
   const { error: errSalvar } = await admin.from("config_fiscal_loja").update({
     provider_empresa_id: resultado.empresaId,
-    provider_token_cifrado: bufToBytea(enc.ciphertext),
-    provider_token_iv: bufToBytea(enc.iv),
-    provider_token_tag: bufToBytea(enc.tag),
+    ...(producao ? colunasDoToken("producao", producao) : {}),
+    ...(homologacao ? colunasDoToken("homologacao", homologacao) : {}),
     certificado_validade: parsed.data.certificado_validade,
     certificado_enviado_em: new Date().toISOString(),
     updated_at: new Date().toISOString(),
@@ -83,8 +83,22 @@ export async function POST(req: NextRequest) {
     logger.error("[fiscal/certificado] salvar falhou", { error: errSalvar.message, requestId });
     return fail("internal_error", "Não foi possível salvar o certificado.", 500, { requestId });
   }
+  // Aviso de mudança de status: sem ele só o cron de 5 min atualiza as notas. Falha aqui não desfaz o envio.
+  const base = env.NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
+  let webhook = "nao_registrado";
+  if (base.startsWith("https://") && c.webhook_segredo) {
+    const url = `${base}/api/v1/webhooks/focus?s=${c.webhook_segredo}`;
+    const p = new FocusNfeProvider();
+    const r = await Promise.allSettled(
+      ([["homologacao", homologacao], ["producao", producao]] as const)
+        .filter(([, token]) => token)
+        .map(([ambiente, token]) => p.registrarWebhook({ cnpj: c.cnpj, ambiente, token: token! }, url)),
+    );
+    webhook = r.every((x) => x.status === "fulfilled") ? "registrado" : "falhou";
+    if (webhook === "falhou") logger.warn("[fiscal/certificado] registro do webhook falhou; o cron cobre", { requestId });
+  }
   await audit({ organizationId: org, actorUserId: authz.user.id, action: "fiscal.certificado_enviado",
     resourceType: "config_fiscal_loja", resourceId: c.id as string, requestId,
-    metadata: { validade: parsed.data.certificado_validade } });
+    metadata: { validade: parsed.data.certificado_validade, webhook } });
   return ok({ certificado_validade: parsed.data.certificado_validade }, { requestId });
 }

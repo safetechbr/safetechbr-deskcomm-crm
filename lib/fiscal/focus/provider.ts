@@ -81,7 +81,6 @@ export class FocusNfeProvider implements FiscalProvider {
     };
     if (cert) {
       corpo.arquivo_certificado_base64 = cert.pfxBase64;
-      // unconfirmed: nome do campo da senha na API de empresas da Focus.
       corpo.senha_certificado = cert.senha;
     }
     const r = await chamarFocus(this.f, FOCUS_URL.producao, this.tokenRevenda, "POST", "/v2/empresas", corpo);
@@ -90,9 +89,18 @@ export class FocusNfeProvider implements FiscalProvider {
     }
     return {
       empresaId: texto(r.json.id) ?? (r.json.id != null ? String(r.json.id) : null),
-      // unconfirmed: a Focus devolve token por empresa com estes nomes.
-      token: texto(r.json.token_producao) ?? texto(r.json.token_homologacao),
+      // A Focus devolve um token por ambiente (doc: EmpresaResponse).
+      tokens: { producao: texto(r.json.token_producao), homologacao: texto(r.json.token_homologacao) },
     };
+  }
+
+  async registrarWebhook(ctx: ContextoProvider, url: string): Promise<void> {
+    const lista = await this.chamar(ctx, "GET", "/v2/hooks");
+    if (!ok2xx(lista.http)) throw new Error(rejeicaoDeRequisicao(lista.json).mensagem);
+    const hooks = Array.isArray(lista.json.lista) ? (lista.json.lista as Array<Record<string, unknown>>) : [];
+    if (hooks.some((h) => h.url === url && h.event === "nfe")) return;
+    const r = await this.chamar(ctx, "POST", "/v2/hooks", { cnpj: soDigitos(ctx.cnpj), event: "nfe", url });
+    if (!ok2xx(r.http)) throw new Error(rejeicaoDeRequisicao(r.json).mensagem);
   }
 
   async emitirNfe(ctx: ContextoProvider, doc: DocumentoParaEmitir): Promise<ResultadoDocumento> {

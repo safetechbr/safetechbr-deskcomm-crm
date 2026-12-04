@@ -33,7 +33,7 @@ async function handle(req: NextRequest): Promise<Response> {
   const paradas = new Set(await idsDeOrgsParadas(admin));
   const corte = new Date(Date.now() - 60_000).toISOString();
   const { data: pendentes, error } = await admin.from("documentos_fiscais")
-    .select("id, organization_id, status, rascunho, ref_provider, updated_at")
+    .select("id, organization_id, status, rascunho, ref_provider, ambiente, updated_at")
     .eq("status", "processando").lt("updated_at", corte).order("updated_at").limit(TANDA);
   if (error) {
     logger.error("[fiscal-consulta] leitura falhou", { error: error.message, requestId });
@@ -62,8 +62,10 @@ async function handle(req: NextRequest): Promise<Response> {
   for (const doc of pendentes ?? []) {
     const org = doc.organization_id as string;
     if (paradas.has(org)) { await adiar(doc); continue; }
-    if (!ctxPorOrg.has(org)) ctxPorOrg.set(org, await carregarConfigComContexto(admin, org));
-    const ctx = ctxPorOrg.get(org)?.ctx;
+    // A nota é consultada no ambiente em que foi emitida, não no atual da loja.
+    const chave = `${org}:${doc.ambiente}`;
+    if (!ctxPorOrg.has(chave)) ctxPorOrg.set(chave, await carregarConfigComContexto(admin, org, doc.ambiente as string));
+    const ctx = ctxPorOrg.get(chave)?.ctx;
     if (!ctx) { await adiar(doc); continue; }
     // Sem ref, a emissão parou antes de chamar o provedor: o número continua dela, reemitir é seguro.
     if (!doc.ref_provider) { await devolver(doc); continue; }

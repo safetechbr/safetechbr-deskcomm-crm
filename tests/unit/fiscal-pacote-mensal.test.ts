@@ -22,7 +22,7 @@ function fakeAdmin(docs: Record<string, unknown>[], eventos: Record<string, unkn
       if (t === "config_fiscal_loja") return consulta({ email_contador: null, razao_social: "Loja" });
       if (t === "documentos_fiscais") return consulta(primeiraVazia && chamadas++ === 0 ? [] : docs);
       if (t === "documento_fiscal_eventos") return consulta(eventos);
-      if (t === "veiculos") return consulta([{ id: "v1", chassi: "CH1", custo_cents: 5000 }]);
+      if (t === "veiculos") return consulta([{ id: "v1", chassi: "CH1", custo_aquisicao: 4000, custo_cents: 5000 }]);
       return { upsert: async () => ({ error: null }) };
     },
     storage: {
@@ -52,7 +52,8 @@ describe("pacote mensal do contador", () => {
     expect(strFromU8(zip["xml/eventos/cancelamento-K2.xml"]!)).toBe("<ev/>");
     const csv = strFromU8(zip["margem-por-chassi.csv"]!);
     expect(csv).toContain("numero;operacao;situacao;");
-    expect(csv).toContain("1;SAI_VENDA;autorizada;");
+    // custo fiscal (NF-e de entrada, 40,00) vence o custo do PDV (50,00)
+    expect(csv).toMatch(/1;SAI_VENDA;autorizada;.*;100,00;40,00;60,00\r?\n/);
     // cancelada não conta margem (último campo vazio)
     expect(csv).toMatch(/2;SAI_VENDA;cancelada;.*;90,00;;\r?\n/);
   });

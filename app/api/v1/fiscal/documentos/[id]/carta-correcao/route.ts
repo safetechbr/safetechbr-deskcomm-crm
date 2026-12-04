@@ -19,10 +19,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const { id } = await params;
   const parsed = corpo.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return fail("validation_failed", parsed.error.issues[0]?.message ?? "Dados inválidos.", 422, { requestId: g.requestId });
-  const { data: doc } = await g.admin.from("documentos_fiscais").select("id, status, ref_provider").eq("id", id).eq("organization_id", g.org).maybeSingle();
+  const { data: doc } = await g.admin.from("documentos_fiscais").select("id, status, ref_provider, ambiente").eq("id", id).eq("organization_id", g.org).maybeSingle();
   if (!doc) return fail("not_found", "Nota não encontrada.", 404, { requestId: g.requestId });
   if (doc.status !== "autorizada" || !doc.ref_provider) return fail("conflict", "Só nota autorizada aceita carta de correção.", 409, { requestId: g.requestId });
-  const carregada = await carregarConfigComContexto(g.admin, g.org);
+  const carregada = await carregarConfigComContexto(g.admin, g.org, doc.ambiente);
   if (!carregada?.ctx) return fail("conflict", "Configure os dados fiscais da loja primeiro.", 409, { requestId: g.requestId });
   const res = await new FocusNfeProvider().cartaCorrecao(carregada.ctx, doc.ref_provider, parsed.data.texto).catch(() => null);
   if (!res) return fail("upstream_error", "O provedor fiscal não respondeu. Tente de novo.", 502, { requestId: g.requestId });

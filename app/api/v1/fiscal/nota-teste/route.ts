@@ -36,6 +36,9 @@ export async function POST(_req: NextRequest) {
   const carregada = await carregarConfigComContexto(admin, org);
   if (!carregada) return fail("conflict", "Configure os dados fiscais da loja primeiro.", 409, { requestId });
   const { config: c, ctx } = carregada;
+  // A nota de teste vale só em homologação; em produção ela sairia com valor fiscal.
+  if (c.ambiente === "producao")
+    return fail("conflict", "A nota de teste só existe em homologação. A loja já está em produção.", 409, { requestId });
   if (!podeEmitirNotaTeste(montarChecklist(c as unknown as ConfigParaChecklist)) || !ctx)
     return fail("conflict", "Conclua os itens 1 a 5 da lista antes da nota de teste.", 409, { requestId });
   if (!c.logradouro || !c.numero || !c.bairro || !c.municipio || !c.cep)
@@ -49,9 +52,9 @@ export async function POST(_req: NextRequest) {
   const { regra } = escolhida;
 
   // Reserva o número só se ninguém o tomou entre a leitura e a escrita.
-  const numero = Number(c.proximo_numero_nfe);
-  const { data: reservou } = await admin.from("config_fiscal_loja").update({ proximo_numero_nfe: numero + 1 })
-    .eq("id", c.id as string).eq("organization_id", org).eq("proximo_numero_nfe", numero).select("id").maybeSingle();
+  const numero = Number(c.proximo_numero_nfe_homologacao);
+  const { data: reservou } = await admin.from("config_fiscal_loja").update({ proximo_numero_nfe_homologacao: numero + 1 })
+    .eq("id", c.id as string).eq("organization_id", org).eq("proximo_numero_nfe_homologacao", numero).select("id").maybeSingle();
   if (!reservou) return fail("conflict", "A numeração mudou agora há pouco. Tente de novo.", 409, { requestId });
 
   const ref = randomUUID();

@@ -20,9 +20,9 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
   if (!doc) return fail("not_found", "Nota não encontrada.", 404, { requestId: g.requestId });
   const { data: eventos } = await g.admin.from("documento_fiscal_eventos")
     .select("id, tipo, sequencia, texto, protocolo, status, data").eq("documento_id", id).eq("organization_id", g.org).order("data");
-  const { data: cfg } = await g.admin.from("config_fiscal_loja").select("uf").eq("organization_id", g.org).maybeSingle();
+  const { data: cfg } = await g.admin.from("config_fiscal_loja").select("uf, ambiente").eq("organization_id", g.org).maybeSingle();
   const pend = doc.status === "rascunho" || doc.status === "rejeitada"
-    ? await pendenciasDoDocumento(g.admin, g.org, doc as never, String(cfg?.uf ?? "PI"))
+    ? await pendenciasDoDocumento(g.admin, g.org, doc as never, String(cfg?.uf ?? "PI"), String(cfg?.ambiente ?? "homologacao"))
     : { erros: [] as string[] };
   return ok({ ...doc, eventos: eventos ?? [], pendencias: pend.erros }, { requestId: g.requestId });
 }

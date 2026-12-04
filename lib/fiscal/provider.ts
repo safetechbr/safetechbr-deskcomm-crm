@@ -49,8 +49,8 @@ export interface Certificado {
 
 export interface ResultadoEmpresa {
   empresaId: string | null;
-  /** Token que as chamadas seguintes usam; o chamador cifra antes de gravar. */
-  token: string | null;
+  /** Um token por ambiente (o provedor separa os dois); o chamador cifra antes de gravar. */
+  tokens: Record<Ambiente, string | null>;
 }
 
 export interface PessoaDestino {
@@ -150,6 +150,8 @@ export interface ResultadoEvento {
 
 export interface FiscalProvider {
   cadastrarEmpresa(dados: DadosEmpresa, certificado: Certificado | null): Promise<ResultadoEmpresa>;
+  /** Registra (uma vez) a URL que o provedor chama quando uma nota muda de status. */
+  registrarWebhook(ctx: ContextoProvider, url: string): Promise<void>;
   emitirNfe(ctx: ContextoProvider, doc: DocumentoParaEmitir): Promise<ResultadoDocumento>;
   consultarNfe(ctx: ContextoProvider, ref: string): Promise<ResultadoDocumento>;
   cancelarNfe(ctx: ContextoProvider, ref: string, justificativa: string): Promise<ResultadoEvento>;

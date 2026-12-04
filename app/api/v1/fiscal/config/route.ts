@@ -76,6 +76,14 @@ export async function PUT(req: NextRequest) {
   if (dados.ambiente === "producao" && !atual?.nota_teste_ok_em)
     return fail("conflict", "Emita e autorize a nota de teste em homologação antes de ligar a produção.", 409, { requestId });
 
+  // O contador nunca volta para um número já usado na produção (tela aberta durante uma emissão, por exemplo).
+  const { data: ultima } = await admin.from("documentos_fiscais").select("numero")
+    .eq("organization_id", org).eq("modelo", "55").eq("ambiente", "producao").eq("serie", dados.serie_nfe)
+    .not("numero", "is", null).order("numero", { ascending: false }).limit(1).maybeSingle();
+  const maior = Number(ultima?.numero ?? 0);
+  if (dados.proximo_numero_nfe <= maior)
+    return fail("conflict", `Já existe a NF-e nº ${maior} na série ${dados.serie_nfe}. O próximo número precisa ser ${maior + 1} ou maior. Recarregue a página.`, 409, { requestId });
+
   const mudouCrt = atual != null && atual.crt !== dados.crt;
   // Trocar o regime muda as regras: a revisão anterior deixa de valer.
   const linha = { ...dados, ...(mudouCrt ? { regras_revisadas_em: null } : {}), updated_at: new Date().toISOString() };
