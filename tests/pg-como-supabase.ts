@@ -289,9 +289,16 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
     return this;
   }
 
-  /** Presentes para ESTOURAR: o código que os usar precisa de implementação real. */
-  neq(): never {
-    return naoImplementado("neq");
+  /**
+   * `neq` — SEXTA vez que o `naoImplementado` se paga: o ingest do Zernio
+   * reconhece o eco da legenda procurando mídia nossa recente
+   * (`.neq("type", "text")`, `.neq("sent_via", "external_device")`).
+   * Mesma semântica do PostgREST: `<>`, e linha com a coluna NULL não casa
+   * (`NULL <> 'x'` é NULL) — o mesmo detalhe que já quebrou o ingest uma vez.
+   */
+  neq(coluna: string, valor: unknown): this {
+    this.filtros.push(["<>", coluna, valor]);
+    return this;
   }
 
   private montar(): { texto: string; valores: unknown[] } {
