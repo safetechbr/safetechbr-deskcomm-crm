@@ -119,7 +119,7 @@ o contrato de governança para agentes de IA externos.
 
 | Épico | Estado relatado | O que falta |
 |---|---|---|
-| **Follow-up inteligente** (`docs/handoffs/HANDOFF.md`) | Ondas 1–7 ✅; Onda 8 **em andamento** (8.1 gatilho de silêncio ✅, 8.3 jornada E2E ✅) | gatilho `stage_change`, flywheel, e o fechamento do checklist DoD/PRD da 8.3 |
+| **Follow-up inteligente** (`docs/handoffs/HANDOFF.md`) | Ondas 1–7 ✅; Onda 8 **em andamento** (8.1 gatilho de silêncio ✅, 8.3 jornada E2E ✅) | flywheel e o fechamento do checklist DoD/PRD da 8.3. Gatilho `stage_change` ✅ já implementado (`lib/followup/gatilho-etapa.ts`, registrado no dispatcher, seletor em `TriggerConfigControl.tsx`; conferido em 2026-12-02, 13 testes verdes) |
 | **Evolução do harness** (`docs/handoffs/HANDOFF-harness-evolution.md`) | **ÉPICO COMPLETO** — Fases 0–4 fecharam, a última (Painel de Evolução) em 2026-07-27. Mais duas continuações entregues: mapeamento de funil do agente (27/jul) e gerenciar etapas do funil (28/jul) | **uma prova em aberto, e é do dono:** ninguém mandou uma mensagem real de WhatsApp fechando o ciclo completo. Receita de 1 min no fim do HANDOFF |
 | **Operação visível** (`docs/handoffs/HANDOFF-operacao-visivel.md`) | F1, F2(i), F2(ii), F3 ✅ localhost com evidência Playwright | prova na VPS após publicar (cada feature exige prova dupla: localhost **e** VPS) |
 | **Casos humanos** (`docs/handoffs/HANDOFF-casos-humanos.md`) | Waves 1–6 ✅ e revisadas; Wave 7 (prova E2E) relatada PARCIAL — interrompida por limite de API, não por bug | **A CONFIRMAR** se fechou: o HANDOFF saiu da raiz para `docs/handoffs/`, o que normalmente sinaliza épico encerrado |
@@ -329,8 +329,9 @@ consequência natural de trabalho em branches paralelas, mas ilustra a regra:
 3. Casos Humanos Wave 7 e Inbox Multimodal ondas 4–6 fecharam? Os HANDOFFs foram arquivados
    em `docs/handoffs/`, o que sugere sim, mas o texto interno ainda diz PARCIAL.
 4. A credencial Anthropic e a chave direta do Google AI Studio foram providenciadas?
-5. Os dois achados de produto registrados e não endereçados — transbordo a 390px e ausência
-   de criação de funil — entram em qual momento? O primeiro é bug de primeira impressão mobile.
+5. Os dois achados de produto registrados e não endereçados — transbordo a 390px (RESOLVIDO em 2026-12-02: gate de largura
+   passa nas 12 telas do CRM) e ausência de criação de funil
+   (RESOLVIDO: `POST /api/v1/pipelines` e botão «Novo funil» já existem). Ambos fechados.
 6. `pnpm gov:verify` deve passar a incluir `test:db` (exige Docker em toda máquina de dev)
    ou fica um `verify:full` separado?
 7. As branch protection rules exigem os dois checks do CI verdes para merge? Isso decide se o
