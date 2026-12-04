@@ -68368,6 +68368,142 @@ create policy crm_leads_select on public.crm_leads
 
 notify pgrst, 'reload schema';
 
+-- ---- contato só da própria organização: chave composta NOT VALID nas 20 tabelas graváveis por usuário (migration 9703) ----
+do $contato$
+declare
+  t text;
+  acao "char";
+  clausula text;
+  nome text;
+begin
+  foreach t in array array[
+    'ai_agent_runs', 'before_send_traces', 'contact_field_proposals', 'conversations',
+    'crm_lead_activities', 'crm_tasks', 'cron_jobs', 'demandas', 'followup_enrollments',
+    'import_rows', 'lead_checkpoints', 'lead_notes', 'lead_state', 'lead_state_transitions',
+    'llm_calls', 'messages', 'orders', 'send_ledger', 'voice_calls', 'webhook_lead_captures'
+  ] loop
+    -- Tabela ausente nesta instalação (pacote parcial): nada a fazer.
+    if to_regclass('public.' || t) is null then
+      continue;
+    end if;
+
+    nome := t || '_contato_da_mesma_org_fkey';
+    if exists (select 1 from pg_constraint where conrelid = ('public.' || t)::regclass and conname = nome) then
+      continue;
+    end if;
+
+    select c.confdeltype into acao
+      from pg_constraint c
+     where c.conrelid = ('public.' || t)::regclass
+       and c.contype = 'f'
+       and c.confrelid = 'public.contacts'::regclass
+       and pg_get_constraintdef(c.oid) ~ '^FOREIGN KEY \(contact_id\) '
+     limit 1;
+
+    clausula := case acao
+      when 'c' then 'on delete cascade'
+      when 'r' then 'on delete restrict'
+      when 'n' then 'on delete set null (contact_id)'
+      else 'on delete no action'
+    end;
+
+    execute format(
+      'alter table public.%I add constraint %I foreign key (contact_id, organization_id) '
+      'references public.contacts (id, organization_id) %s not valid',
+      t, nome, clausula);
+  end loop;
+end
+$contato$;
+
+-- ---- contato só da própria organização: tabelas de service role (migration 9704) ----
+do $contato_servico$
+declare
+  t text;
+  acao "char";
+  clausula text;
+  nome text;
+begin
+  foreach t in array array[
+    'agent_case_chat_messages', 'ai_reply_drafts', 'campaign_recipients',
+    'campaign_suppressions', 'channel_session_groups', 'google_ads_click_refs', 'job_queue',
+    'lgpd_requests', 'meta_ads_click_refs', 'meta_ctwa_click_dispatches',
+    'passagens_de_atendimento', 'prospecting_candidates'
+  ] loop
+    if to_regclass('public.' || t) is null then
+      continue;
+    end if;
+
+    nome := t || '_contato_da_mesma_org_fkey';
+    if exists (select 1 from pg_constraint where conrelid = ('public.' || t)::regclass and conname = nome) then
+      continue;
+    end if;
+
+    acao := null;
+    select c.confdeltype into acao
+      from pg_constraint c
+     where c.conrelid = ('public.' || t)::regclass
+       and c.contype = 'f'
+       and c.confrelid = 'public.contacts'::regclass
+       and pg_get_constraintdef(c.oid) ~ '^FOREIGN KEY \(contact_id\) '
+     limit 1;
+
+    clausula := case acao
+      when 'c' then 'on delete cascade'
+      when 'r' then 'on delete restrict'
+      when 'n' then 'on delete set null (contact_id)'
+      else 'on delete no action'
+    end;
+
+    execute format(
+      'alter table public.%I add constraint %I foreign key (contact_id, organization_id) '
+      'references public.contacts (id, organization_id) %s not valid',
+      t, nome, clausula);
+  end loop;
+end
+$contato_servico$;
+
+-- ---- contato só da própria organização: tabelas da loja de veículos (migration 9706) ----
+do $contato_loja$
+declare
+  t text;
+  acao "char";
+  clausula text;
+  nome text;
+begin
+  foreach t in array array['contact_documents', 'negociacoes_de_veiculo'] loop
+    if to_regclass('public.' || t) is null then
+      continue;
+    end if;
+
+    nome := t || '_contato_da_mesma_org_fkey';
+    if exists (select 1 from pg_constraint where conrelid = ('public.' || t)::regclass and conname = nome) then
+      continue;
+    end if;
+
+    acao := null;
+    select c.confdeltype into acao
+      from pg_constraint c
+     where c.conrelid = ('public.' || t)::regclass
+       and c.contype = 'f'
+       and c.confrelid = 'public.contacts'::regclass
+       and pg_get_constraintdef(c.oid) ~ '^FOREIGN KEY \(contact_id\) '
+     limit 1;
+
+    clausula := case acao
+      when 'c' then 'on delete cascade'
+      when 'r' then 'on delete restrict'
+      when 'n' then 'on delete set null (contact_id)'
+      else 'on delete no action'
+    end;
+
+    execute format(
+      'alter table public.%I add constraint %I foreign key (contact_id, organization_id) '
+      'references public.contacts (id, organization_id) %s not valid',
+      t, nome, clausula);
+  end loop;
+end
+$contato_loja$;
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria

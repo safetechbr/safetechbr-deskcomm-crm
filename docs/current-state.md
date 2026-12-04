@@ -103,6 +103,16 @@ correspondentes localizados no repo):
   `referencias/m-auto/.specs/features/crm-visoes-salvas/`. A leitura de `crm_leads` resolve a
   visibilidade uma vez por consulta (migration 9702, spec `crm-rls-leads-custo`): ~4,5 s viraram
   2 a 5 ms num funil de 3.901 negócios, medido no banco local.
+- **Contato só da própria organização** (2026-12-03) — 34 tabelas que guardam `contact_id`
+  ganharam a chave composta `(contact_id, organization_id) → contacts(id, organization_id)`
+  (migrations 9703 e 9704), `NOT VALID`: recusa gravação nova cruzada e não toca no que já
+  existe. `crm_leads`, `calendar_appointments` e `crm_proposals` seguem com a guarda por
+  gatilho que já tinham; `agent_turn_traces` (rastro técnico sem FK) fica de fora até
+  uma decisão de LGPD. Prova e cerca de catálogo:
+  `tests/invariants/contato-so-da-propria-org.test.ts`. **Pendente:** rodar
+  `scripts/relatorio-contato-cruzado.sh` num banco com dados reais e, se LIMPO, validar as
+  chaves (`alter table … validate constraint …`). Spec:
+  `referencias/m-auto/.specs/features/crm-contato-so-da-propria-org/`.
 - **IA nativa** — agentes com RAG por tenant (pgvector), sentiment, handoff IA→humano,
   budget por org, MCP server interno.
 - **LGPD** — export e redact via workers, anonimização em cascata, consentimento auditado.
