@@ -332,7 +332,7 @@ export function BarraDaLista({ filtros, onChange, settings, moeda, recusa, onLim
               <ul className="max-h-48 space-y-1 overflow-y-auto">
                 {opcoesDeEtiqueta.map((tag) => (
                   <li key={tag}>
-                    <label className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-sm hover:bg-muted/50">
+                    <label className="flex cursor-pointer items-center gap-2 rounded-md px-1 py-1 text-sm hover:bg-muted/50">
                       <input
                         type="checkbox"
                         checked={etiquetas.includes(tag)}

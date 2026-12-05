@@ -5618,10 +5618,7 @@ drop policy if exists "crm_leads_insert" on public.crm_leads;
 drop policy if exists "crm_leads_update" on public.crm_leads;
 drop policy if exists "crm_leads_delete" on public.crm_leads;
 
-create policy "crm_leads_select" on public.crm_leads
-  for select using (
-    public.fn_can_view_lead(organization_id, owner_user_id)
-  );
+-- crm_leads_select: a definição final mora no bloco da migration 9702 (fn_alcance_de_negocios_por_org).
 
 create policy "crm_leads_insert" on public.crm_leads
   for insert with check (
@@ -68352,8 +68349,8 @@ grant execute on function public.fn_alcance_de_negocios_por_org() to authenticat
 comment on function public.fn_alcance_de_negocios_por_org() is
   'Por organização em que a pessoa tem vínculo ativo, o alcance dela sobre os negócios: todos, sem_dono (os sem dono, além dos seus) ou proprios. Usada pela política crm_leads_select para resolver a visibilidade uma vez por consulta. Migration 9702.';
 
-drop policy if exists crm_leads_select on public.crm_leads;
-create policy crm_leads_select on public.crm_leads
+drop policy if exists "crm_leads_select" on public.crm_leads;
+create policy "crm_leads_select" on public.crm_leads
   for select using (
     (select public.fn_is_platform_admin())
     or organization_id in (
