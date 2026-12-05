@@ -11,7 +11,7 @@ import { aplicarRespostaNoComposer } from "@/lib/inbox/aplicar-resposta";
 import { mimeDaMidia } from "@/lib/templates/midias";
 import { CaretDown, CaretRight, ChatCircle, ImageIcon, Microphone, VideoCamera } from "@/lib/ui/icons";
 
-const CHAVE_RECOLHIDO = "deskcomm:inbox:respostas-prontas:recolhido";
+const CHAVE_RECOLHIDO = "inbox:respostas-prontas:recolhido";
 /** Acima disto a lista ganha busca por título. */
 const LIMITE_SEM_BUSCA = 8;
 

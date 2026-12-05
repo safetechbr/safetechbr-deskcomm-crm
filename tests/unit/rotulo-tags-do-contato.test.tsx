@@ -23,6 +23,8 @@ const conversation = {
 } as unknown as React.ComponentProps<typeof CRMSidePanel>["conversation"];
 
 const get = vi.fn();
+// O bloco de respostas prontas tem consulta própria; este teste mede outra seção do painel.
+vi.mock("@/components/inbox/RespostasProntasDoPainel", () => ({ RespostasProntasDoPainel: () => null }));
 vi.mock("@/lib/api/client", () => ({
   apiClient: { get: (...args: unknown[]) => get(...args), post: vi.fn(), patch: vi.fn() },
 }));
