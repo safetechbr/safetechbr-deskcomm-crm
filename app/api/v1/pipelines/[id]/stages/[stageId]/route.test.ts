@@ -669,13 +669,14 @@ describe("DELETE /api/v1/pipelines/[id]/stages/[stageId]", () => {
     expect(db.escritas.map((e) => e.table)).toEqual(["crm_leads"]);
     expect(db.tabelas.crm_stages.find((e) => e.id === "e2")?.is_archived).toBe(false);
 
-    // A frase é escrita para leigo — o texto do banco vai em `details`, nunca
-    // colado nela. Sem esta metade, `${error.message}` no meio da mensagem
-    // passa despercebido.
-    const body = (await res.json()) as { error: { message: string; details: { erro: string } } };
+    // A frase é escrita para leigo, e o texto do banco não sai para o cliente
+    // em lugar nenhum da resposta (fica no log com o requestId). Sem esta
+    // metade, `${error.message}` na mensagem ou em `details` passa despercebido.
+    const texto = await res.text();
+    const body = JSON.parse(texto) as { error: { code: string; message: string } };
+    expect(body.error.code).toBe("stage_move_failed");
     expect(body.error.message).toContain("«Proposta»");
-    expect(body.error.message).not.toContain("connection failure");
-    expect(body.error.details.erro).toBe("connection failure");
+    expect(texto).not.toContain("connection failure");
   });
 });
 

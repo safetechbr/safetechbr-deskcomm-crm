@@ -71,6 +71,9 @@ function statusBadgeLabel(status: AutomationRuleRunRow["status"], t: (texto: str
  * que nascem no próprio executor.
  */
 const MOTIVO_DA_PARADA: Record<string, string> = {
+  // O Se/Senão (spec crm-automacao-fluxos): o desvio vale falha quando uma ação
+  // do caminho não saiu. Quem diz qual é a lista logo abaixo, linha a linha.
+  acao_do_caminho_nao_saiu: "Uma ação do caminho não saiu. Veja abaixo qual.",
   no_contact: "Esse lead entrou sem contato vinculado, então não havia para quem escrever.",
   contact_blocked: "O contato pediu para não receber mensagens (opt-out).",
   no_phone: "O contato não tem telefone cadastrado.",
@@ -320,7 +323,16 @@ function horarioDeRetorno(action: AutomationRuleRunActionResult, idioma: string)
   return quando.toLocaleString(idioma, { dateStyle: "short", timeStyle: "short" });
 }
 
-function ActionLine({ action, run }: { action: AutomationRuleRunActionResult; run: AutomationRuleRunRow }) {
+function ActionLine({
+  action,
+  run,
+  aninhada = false,
+}: {
+  action: AutomationRuleRunActionResult;
+  run: AutomationRuleRunRow;
+  /** Dentro de um caminho do Se/Senão: o Reenviar não alcança essa posição. */
+  aninhada?: boolean;
+}) {
   const tagDoIdioma = useTagDeIdioma();
   const t = useT();
   const resend = useResendAutomationRun();
@@ -345,12 +357,31 @@ function ActionLine({ action, run }: { action: AutomationRuleRunActionResult; ru
   const detalheTecnico = detalheTecnicoDe(action);
   const retorno = horarioDeRetorno(action, tagDoIdioma);
 
+  // O Se/Senão: qual caminho a condição mandou tomar e o que cada ação dele fez.
+  // Run antigo, ou outra ação, não tem `detail.ramo` e segue como sempre.
+  const ramo = action.type === "condicional" ? action.detail?.ramo : undefined;
+  const doCaminho = Array.isArray(action.detail?.resultados)
+    ? (action.detail.resultados as AutomationRuleRunActionResult[])
+    : [];
+
   return (
     <div className="space-y-1">
       <div className="flex items-center gap-2 text-sm">
         {icon}
-        <span>{actionLabel(action.type, t)}</span>
+        <span>{action.type === "condicional" ? t("Se / Senão") : actionLabel(action.type, t)}</span>
+        {ramo === "entao" || ramo === "senao" ? (
+          <span className="text-xs text-muted-foreground" data-testid="caminho-tomado">
+            {`${t("Caminho")}: ${ramo === "entao" ? t("Se sim") : t("Se não")}`}
+          </span>
+        ) : null}
       </div>
+      {doCaminho.length > 0 ? (
+        <div className="ml-6 space-y-1 border-l border-border pl-3" data-testid="acoes-do-caminho">
+          {doCaminho.map((a, i) => (
+            <ActionLine key={i} action={a} run={run} aninhada />
+          ))}
+        </div>
+      ) : null}
       {action.status === "failed" ? (
         // `action.error` é texto de fora (resposta do webhook externo) — sem
         // tamanho garantido. `flex-wrap` + `break-words` impedem que um erro
@@ -373,7 +404,7 @@ function ActionLine({ action, run }: { action: AutomationRuleRunActionResult; ru
               </p>
             ) : null}
           </div>
-          {action.type === "call_webhook" ? (
+          {action.type === "call_webhook" && !aninhada ? (
             <Button
               type="button"
               variant="secondary"

@@ -34,7 +34,6 @@ import {
   GOV_ADMIN,
   GOV_AGENT_A,
   GOV_AGENT_B,
-  GOV_CONTACT_1,
   GOV_CONV_AGENT_B,
   GOV_CONV_UNASSIGNED,
   GOV_MANAGER,
@@ -52,6 +51,9 @@ const NOTA_OUTRA = "d0d0d0d0-0478-4000-8000-000000000003";
 
 const ORG_2 = "d0d0d0d0-0478-4000-8000-000000000010";
 const CONV_2 = "d0d0d0d0-0478-4000-8000-000000000011";
+// Contato da própria ORG_2: desde a migration 9703 a conversa só aponta para contato
+// da mesma organização (antes a semente reaproveitava o contato do GOV_ORG).
+const CONTATO_2 = "d0d0d0d0-0478-4000-8000-000000000012";
 
 const contar = (id: string) =>
   `select count(*) from public.conversation_notes where id = '${id}';`;
@@ -64,8 +66,11 @@ beforeAll(() => {
     insert into public.organizations (id, slug, display_name, legal_name)
       values ('${ORG_2}', 'org-2-0478', 'outra org', 'outra org')
       on conflict (id) do nothing;
+    insert into public.contacts (id, organization_id, name)
+      values ('${CONTATO_2}', '${ORG_2}', 'contato da outra org')
+      on conflict (id) do nothing;
     insert into public.conversations (id, organization_id, contact_id, channel_session_id, status)
-      values ('${CONV_2}', '${ORG_2}', '${GOV_CONTACT_1}', '${GOV_SESSION}', 'open')
+      values ('${CONV_2}', '${ORG_2}', '${CONTATO_2}', '${GOV_SESSION}', 'open')
       on conflict (id) do nothing;
 
     insert into public.conversation_notes

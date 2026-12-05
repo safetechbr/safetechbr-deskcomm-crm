@@ -32,9 +32,13 @@ import {
   type DirecaoDoSilencio,
 } from "@/lib/automation/gatilhos-de-tempo";
 import {
+  MENSAGEM_DE_ACOES_DEMAIS,
+  MENSAGEM_DE_DOIS_SE_SENAO,
   MENSAGEM_DO_LACO_DE_LEAD,
   MENSAGEM_DO_RODIZIO_FORA_DO_LUGAR,
+  MENSAGEM_SE_SENAO_SEM_CONDICAO,
   acoesQueFechamLaco,
+  ACAO_CONDICIONAL,
   createAutomationRuleSchema,
   type CreateAutomationRuleInput,
 } from "@/lib/schemas/webhooks";
@@ -192,6 +196,8 @@ export const PROBLEMAS = {
   acaoDesconhecida: "Esta ação não existe nesta instalação. Exclua a caixa ou escolha outra ação.",
   campoGrandeDemais: "Um campo desta ação passou do tamanho permitido.",
   acaoIncompleta: "Revise os campos desta ação.",
+  seSenaoSemCaminho: "O Se/Senão precisa de pelo menos uma ação em cada caminho: “Se sim” e “Se não”.",
+  seSenaoIncompleto: "Revise o Se/Senão: há uma ação incompleta num dos caminhos.",
   passoDaIaInvalido: "Este passo “a IA decide” está incompleto. Hoje ele só se corrige pela API.",
 } as const;
 
@@ -427,6 +433,20 @@ export function percorrer(desenho: Desenho): Percurso {
 /* ───────────────────────── desenho → corpo da API ───────────────────────── */
 
 /**
+ * As linhas da tela como condições da API: linha sem campo, ou sem valor quando
+ * o operador pede um, é descartada. Serve à caixa de Condições e ao Se/Senão.
+ */
+export function condicoesDeLinhas(linhas: readonly LinhaDeCondicao[]): ConditionNode[] {
+  return linhas
+    .filter((c) => c.field.trim() && (OPERADORES_SEM_VALOR.has(c.op) || c.value.trim()))
+    .map((c) => ({
+      field: c.field.trim(),
+      op: c.op,
+      value: OPERADORES_SEM_VALOR.has(c.op) ? "" : c.value.trim(),
+    }));
+}
+
+/**
  * O corpo que o designer manda — o MESMO do editor de hoje: condições
  * incompletas (sem campo, ou sem valor QUANDO o operador pede valor) são
  * descartadas, as ações vão como estão, na ordem da fila.
@@ -448,15 +468,7 @@ export function corpoDoDesenho(
   const gatilho = percurso.gatilho?.data.kind === "gatilho" ? percurso.gatilho.data : null;
   const evento = gatilho?.evento ?? "";
   const dados = percurso.condicoes?.data.kind === "condicoes" ? percurso.condicoes.data : null;
-  const conditions: Conditions =
-    dados?.grupoPreservado ??
-    (dados?.linhas ?? [])
-      .filter((c) => c.field.trim() && (OPERADORES_SEM_VALOR.has(c.op) || c.value.trim()))
-      .map((c) => ({
-        field: c.field.trim(),
-        op: c.op,
-        value: OPERADORES_SEM_VALOR.has(c.op) ? "" : c.value.trim(),
-      }));
+  const conditions: Conditions = dados?.grupoPreservado ?? condicoesDeLinhas(dados?.linhas ?? []);
   return {
     name: entrada.nome,
     trigger_event: evento,
@@ -464,6 +476,17 @@ export function corpoDoDesenho(
     actions: percurso.acoes.map((c) => (c.data as DadosDaAcao).acao),
     trigger_config: gatilho ? triggerConfigDaTela(evento, gatilho.tela, entrada.regraGravada) : {},
   };
+}
+
+/** A frase para uma recusa DENTRO do Se/Senão: o que falta, em português de operação. */
+function mensagemDoSeSenao(recusa: Recusa, resto: ReadonlyArray<PropertyKey>): string {
+  if (recusa.message === MENSAGEM_DE_DOIS_SE_SENAO) return MENSAGEM_DE_DOIS_SE_SENAO;
+  if (recusa.message === MENSAGEM_DO_RODIZIO_FORA_DO_LUGAR) return MENSAGEM_DO_RODIZIO_FORA_DO_LUGAR;
+  if (recusa.message === MENSAGEM_SE_SENAO_SEM_CONDICAO) return MENSAGEM_SE_SENAO_SEM_CONDICAO;
+  const [, parte, indice] = resto;
+  if (parte === "conditions") return PROBLEMAS.condicaoGrandeDemais;
+  if ((parte === "entao" || parte === "senao") && indice === undefined) return PROBLEMAS.seSenaoSemCaminho;
+  return PROBLEMAS.seSenaoIncompleto;
 }
 
 type Recusa = { path: ReadonlyArray<PropertyKey>; code: string; message: string };
@@ -484,6 +507,11 @@ function problemaDaRecusa(recusa: Recusa, percurso: Percurso): ProblemaDoDesenho
     };
   }
   if (raiz === "actions") {
+    // O teto conta os dois caminhos do Se/Senão: quem estoura é a caixa dele.
+    if (typeof indice !== "number" && recusa.message === MENSAGEM_DE_ACOES_DEMAIS) {
+      const se = percurso.acoes.find((c) => (c.data as DadosDaAcao).acao.type === ACAO_CONDICIONAL);
+      return se ? { caixa: se.id, mensagem: MENSAGEM_DE_ACOES_DEMAIS } : null;
+    }
     // Quantidade e laço já saíram do percurso, com a caixa certa marcada.
     if (typeof indice !== "number") return null;
     const caixa = percurso.acoes[indice];
@@ -495,6 +523,7 @@ function problemaDaRecusa(recusa: Recusa, percurso: Percurso): ProblemaDoDesenho
       const doRodizio = recusa.message === MENSAGEM_DO_RODIZIO_FORA_DO_LUGAR;
       return { caixa: caixa.id, mensagem: doRodizio ? MENSAGEM_DO_RODIZIO_FORA_DO_LUGAR : PROBLEMAS.passoDaIaInvalido };
     }
+    if (acao.type === ACAO_CONDICIONAL) return { caixa: caixa.id, mensagem: mensagemDoSeSenao(recusa, resto) };
     const campo = resto.find((p): p is string => typeof p === "string" && p !== "config");
     if (campo === undefined || campo === "type") return { caixa: caixa.id, mensagem: PROBLEMAS.acaoDesconhecida };
     if (recusa.code === "too_big" && campo !== "tags" && campo !== "vence_em_dias") {

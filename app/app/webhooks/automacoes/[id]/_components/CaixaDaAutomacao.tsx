@@ -202,10 +202,23 @@ export function CaixaDaAutomacao({ id, data, selected }: NodeProps<NoDaAutomacao
         ? t("Condições")
         : data.acao.type === "ai_decide"
           ? t("A IA decide")
-          : t(ACTION_LABELS[data.acao.type as ActionType] ?? data.acao.type);
+          : data.acao.type === "condicional"
+            ? t("Se / Senão")
+            : t(ACTION_LABELS[data.acao.type as ActionType] ?? data.acao.type);
   const opcoes =
     data.kind === "acao" && data.acao.type === "ai_decide" && Array.isArray(data.acao.config.opcoes)
       ? (data.acao.config.opcoes as Array<{ rotulo?: unknown; acao?: { type?: unknown } | null }>)
+      : null;
+
+  const caminhos =
+    data.kind === "acao" && data.acao.type === "condicional"
+      ? (["entao", "senao"] as const).map((caminho) => ({
+          caminho,
+          rotulo: caminho === "entao" ? t("Se sim") : t("Se não"),
+          acoes: (Array.isArray(data.acao.config[caminho]) ? (data.acao.config[caminho] as Array<{ type?: unknown }>) : []).map(
+            (a) => (typeof a?.type === "string" ? t(ACTION_LABELS[a.type as ActionType] ?? a.type) : "—"),
+          ),
+        }))
       : null;
 
   return (
@@ -236,6 +249,8 @@ export function CaixaDaAutomacao({ id, data, selected }: NodeProps<NoDaAutomacao
               <DescricaoDasCondicoes dados={data} evento={data.eventoDaRegra ?? ""} />
             ) : data.acao.type === "ai_decide" ? (
               t("Hoje este passo só se edita pela API")
+            ) : data.acao.type === "condicional" ? (
+              t("Escolhe um de dois caminhos pela condição")
             ) : (
               <DescricaoDaAcao tipo={data.acao.type} config={data.acao.config} />
             )}
@@ -257,6 +272,16 @@ export function CaixaDaAutomacao({ id, data, selected }: NodeProps<NoDaAutomacao
             </li>
           ))}
         </ul>
+      )}
+      {caminhos && (
+        <div className="border-t border-border/60 px-3 py-1.5" data-testid={`caixa-${id}-caminhos`}>
+          {caminhos.map((c) => (
+            <p key={c.caminho} className="line-clamp-2 break-words text-xs text-text-muted" data-testid={`caixa-${id}-${c.caminho}`}>
+              <span className="font-medium text-text">{c.rotulo}:</span>{" "}
+              {c.acoes.length > 0 ? c.acoes.join(", ") : t("nenhuma ação")}
+            </p>
+          ))}
+        </div>
       )}
       {temProblema && (
         <p className="border-t border-error/30 px-3 py-1.5 text-xs leading-snug text-error-fg" data-testid={`caixa-${id}-problema`}>

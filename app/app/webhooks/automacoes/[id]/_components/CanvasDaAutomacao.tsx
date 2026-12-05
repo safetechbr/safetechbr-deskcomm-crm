@@ -69,6 +69,7 @@ import { defaultActionConfig } from "@/app/app/webhooks/_components/ActionConfig
 import { ACTION_LABELS, type ActionType } from "@/app/app/webhooks/_components/labels";
 
 import { CaixaDaAutomacao, type NoDaAutomacao } from "./CaixaDaAutomacao";
+import { PainelDoSeSenao } from "./PainelDoSeSenao";
 import { DND_DA_AUTOMACAO, PaletaDaAutomacao, type ItemDaPaleta } from "./PaletaDaAutomacao";
 import {
   PainelDaAcao,
@@ -148,7 +149,11 @@ export function CanvasDaAutomacao({ regra }: Props) {
 
   const tituloDaAcao = useCallback(
     (acao: AcaoDaRegra) =>
-      acao.type === "ai_decide" ? t("A IA decide") : t(ACTION_LABELS[acao.type as ActionType] ?? acao.type),
+      acao.type === "ai_decide"
+        ? t("A IA decide")
+        : acao.type === "condicional"
+          ? t("Se / Senão")
+          : t(ACTION_LABELS[acao.type as ActionType] ?? acao.type),
     [t],
   );
   const tituloDaCaixa = useCallback(
@@ -226,7 +231,16 @@ export function CanvasDaAutomacao({ regra }: Props) {
         toast.info(t("As condições ficam numa caixa só. Acrescente a nova condição nela."));
         return;
       }
-      if (tipo !== "condicoes" && acoesQueFechamLaco(evento, [{ type: tipo }]).length > 0) {
+      if (tipo === "se_senao") {
+        const existente = desenho.caixas.find((c) => c.data.kind === "acao" && c.data.acao.type === "condicional");
+        if (existente) {
+          setNoSelecionado(existente.id);
+          setLigacaoSelecionada(null);
+          toast.info(t("A automação tem um Se/Senão só. Acrescente os caminhos nele."));
+          return;
+        }
+      }
+      if (tipo !== "condicoes" && tipo !== "se_senao" && acoesQueFechamLaco(evento, [{ type: tipo }]).length > 0) {
         toast.error(t(MENSAGEM_DO_LACO_DE_LEAD));
         return;
       }
@@ -242,7 +256,12 @@ export function CanvasDaAutomacao({ regra }: Props) {
               id,
               type: "acao",
               position: posicao ?? { x: 0, y: 0 },
-              data: { kind: "acao", acao: defaultActionConfig(tipo) as unknown as AcaoDaRegra },
+              data: {
+                kind: "acao",
+                acao: (tipo === "se_senao"
+                  ? { type: "condicional", config: { conditions: [], entao: [], senao: [] } }
+                  : defaultActionConfig(tipo)) as unknown as AcaoDaRegra,
+              },
             };
       setNoSelecionado(id);
       setLigacaoSelecionada(null);
@@ -394,6 +413,15 @@ export function CanvasDaAutomacao({ regra }: Props) {
         etapa={etapas.get(selecionado.id)}
         onLinhas={(linhas) => mudarDados(selecionado.id, { kind: "condicoes", linhas })}
       />
+    ) : selecionado.data.acao.type === "condicional" ? (
+      <PainelDoSeSenao
+        key={selecionado.id}
+        acao={selecionado.data.acao}
+        problemas={selecionado.data.problemas}
+        etapa={etapas.get(selecionado.id)}
+        evento={evento}
+        onAcao={(acao) => mudarDados(selecionado.id, { kind: "acao", acao })}
+      />
     ) : (
       <PainelDaAcao
         acao={selecionado.data.acao}
@@ -494,6 +522,7 @@ export function CanvasDaAutomacao({ regra }: Props) {
         <PaletaDaAutomacao
           evento={evento}
           temCondicoes={desenho.caixas.some((c) => c.data.kind === "condicoes")}
+          temSeSenao={desenho.caixas.some((c) => c.data.kind === "acao" && c.data.acao.type === "condicional")}
           onAdd={(tipo) => adicionar(tipo)}
         />
         <Sheet open={paletaAberta} onOpenChange={setPaletaAberta}>
@@ -502,6 +531,7 @@ export function CanvasDaAutomacao({ regra }: Props) {
             <PaletaDaAutomacao
               variant="mobile"
               evento={evento}
+              temSeSenao={desenho.caixas.some((c) => c.data.kind === "acao" && c.data.acao.type === "condicional")}
               temCondicoes={desenho.caixas.some((c) => c.data.kind === "condicoes")}
               onAdd={(tipo) => {
                 adicionar(tipo);

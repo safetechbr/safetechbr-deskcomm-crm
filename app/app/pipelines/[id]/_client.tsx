@@ -24,6 +24,10 @@ import { ConfigurarColunasLink } from "@/components/kanban/ConfigurarColunasLink
 import { KanbanBoard } from "@/components/kanban/KanbanBoard";
 import { CalendarioDoFunil } from "@/components/kanban/CalendarioDoFunil";
 import { ListaDoFunil } from "@/components/kanban/ListaDoFunil";
+import { BarraDaLista } from "@/components/kanban/BarraDaLista";
+import { MenuDeVisoes } from "@/components/kanban/MenuDeVisoes";
+import { useMoedaDaOrgAtiva } from "@/hooks/auth/AuthProvider";
+import { useFiltrosDaLista } from "@/hooks/kanban/useFiltrosDaLista";
 import { FilterBar } from "@/components/kanban/FilterBar";
 import { BulkActionBar } from "@/components/kanban/BulkActionBar";
 import { NewLeadDialog } from "@/components/kanban/NewLeadDialog";
@@ -141,6 +145,11 @@ export function PipelinePageClient({
   );
   const router = useRouter();
   const pathname = usePathname();
+  // O estado da LISTA (filtros e ordem, na URL). O do quadro é o `filters` logo
+  // abaixo: os dois dividem a query string e os nomes de parâmetro, mas cada aba
+  // tem a barra dela — a do quadro filtra em memória o funil que ele leu.
+  const lista = useFiltrosDaLista();
+  const moedaDaOrg = useMoedaDaOrgAtiva();
   const filters = useMemo(() => filtersFromParams(searchParams), [searchParams]);
   const setFilters = useCallback(
     (next: LeadFilters) => {
@@ -382,12 +391,31 @@ export function PipelinePageClient({
           settings={data?.pipeline.settings ?? funilInicial.settings}
         />
       )}
-      <FilterBar
-        filters={filters}
-        onChange={setFilters}
-        leads={data?.leads ?? []}
-        settings={data?.pipeline.settings}
-      />
+      {visao === "lista" ? (
+        <BarraDaLista
+          filtros={lista.filtros}
+          onChange={lista.setFiltros}
+          settings={data?.pipeline.settings ?? funilInicial.settings}
+          moeda={moedaDaOrg}
+          recusa={lista.recusa}
+          onLimpar={lista.limpar}
+          visoes={
+            <MenuDeVisoes
+              pipelineId={pipelineId}
+              filtros={lista.filtros}
+              ordem={lista.ordem}
+              onAplicar={lista.aplicar}
+            />
+          }
+        />
+      ) : (
+        <FilterBar
+          filters={filters}
+          onChange={setFilters}
+          leads={data?.leads ?? []}
+          settings={data?.pipeline.settings}
+        />
+      )}
       {visao === "lista" ? (
         /**
          * ⭐ A LISTA NÃO ESPERA O QUADRO (#3172, item 4 do CR) — e é por isso
@@ -408,7 +436,15 @@ export function PipelinePageClient({
          * (fatia 2 leva os filtros para a consulta — ver o cabeçalho de
          * `ListaDoFunil`).
          */
-        <ListaDoFunil pipelineId={pipelineId} pipeline={funilInicial} stages={etapasIniciais} />
+        <ListaDoFunil
+          pipelineId={pipelineId}
+          pipeline={funilInicial}
+          stages={etapasIniciais}
+          filtros={lista.filtros}
+          ordem={lista.ordem}
+          onOrdem={lista.setOrdem}
+          moeda={moedaDaOrg}
+        />
       ) : error ? (
         <div className="rounded-md border border-destructive/30 bg-destructive/10 p-4 text-sm">
           {t("Não consegui carregar este funil:")} {formatError(error, t)}

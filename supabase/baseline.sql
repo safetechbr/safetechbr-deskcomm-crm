@@ -5618,10 +5618,7 @@ drop policy if exists "crm_leads_insert" on public.crm_leads;
 drop policy if exists "crm_leads_update" on public.crm_leads;
 drop policy if exists "crm_leads_delete" on public.crm_leads;
 
-create policy "crm_leads_select" on public.crm_leads
-  for select using (
-    public.fn_can_view_lead(organization_id, owner_user_id)
-  );
+-- crm_leads_select: a definição final mora no bloco da migration 9702 (fn_alcance_de_negocios_por_org).
 
 create policy "crm_leads_insert" on public.crm_leads
   for insert with check (
@@ -68192,6 +68189,317 @@ drop trigger if exists trg_pdv_emitir_recibo on public.financial_entries;
 create trigger trg_pdv_emitir_recibo
   after insert or update of status on public.financial_entries
   for each row execute function public.fn_pdv_emitir_recibo();
+
+-- ---- marcadores do contato e da conversa no filtro da Lista do funil (migration 9701) ----
+-- Campos calculados do PostgREST sobre crm_leads: a Lista filtra a etiqueta nas
+-- três caixas (negócio, contato, conversa) num único or=, sem lista de ids na
+-- URL. SECURITY INVOKER (a RLS de contacts e conversations vale para quem
+-- chama); as duas origens de EXECUTE revogadas. Só funções: não toca dado.
+create or replace function public.tags_do_contato(l public.crm_leads)
+  returns text[]
+  language sql
+  stable
+  set search_path = public
+as $$
+  select ct.tags
+    from public.contacts ct
+   where ct.id = l.contact_id
+     and ct.organization_id = l.organization_id
+$$;
+
+comment on function public.tags_do_contato(public.crm_leads) is
+  'Campo calculado do PostgREST: os marcadores do contato do negócio. Permite à Lista do funil casar crm_leads.tags, contacts.tags e conversations.tags num único or= (migration 9701).';
+
+revoke execute on function public.tags_do_contato(public.crm_leads) from public, anon;
+grant  execute on function public.tags_do_contato(public.crm_leads) to authenticated, service_role;
+
+create or replace function public.tags_da_conversa(l public.crm_leads)
+  returns text[]
+  language sql
+  stable
+  set search_path = public
+as $$
+  select coalesce(
+    array(
+      select distinct t
+        from public.conversations v
+        cross join lateral unnest(v.tags) as t
+       where v.contact_id = l.contact_id
+         and v.organization_id = l.organization_id
+    ),
+    '{}'::text[]
+  )
+$$;
+
+comment on function public.tags_da_conversa(public.crm_leads) is
+  'Campo calculado do PostgREST: a união dos marcadores de todas as conversas do contato do negócio (a mesma regra do quadro do funil). Migration 9701.';
+
+revoke execute on function public.tags_da_conversa(public.crm_leads) from public, anon;
+grant  execute on function public.tags_da_conversa(public.crm_leads) to authenticated, service_role;
+
+notify pgrst, 'reload schema';
+
+-- ---- visões salvas da Lista do funil (migration 9705) ----
+create table if not exists public.crm_saved_views (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  pipeline_id uuid not null references public.crm_pipelines(id) on delete cascade,
+  owner_user_id uuid not null references auth.users(id) on delete cascade,
+  name text not null,
+  definition jsonb not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint crm_saved_views_name_valido check (name = btrim(name) and char_length(name) between 1 and 80),
+  constraint crm_saved_views_definition_objeto check (jsonb_typeof(definition) = 'object')
+);
+
+-- Nome único por pessoa e funil, sem diferenciar maiúscula (a rota devolve 409).
+create unique index if not exists crm_saved_views_nome_unico
+  on public.crm_saved_views (organization_id, pipeline_id, owner_user_id, lower(name));
+-- O menu lista as visões da pessoa naquele funil.
+create index if not exists crm_saved_views_dono_idx
+  on public.crm_saved_views (organization_id, pipeline_id, owner_user_id);
+
+alter table public.crm_saved_views enable row level security;
+
+-- Por comando, nunca FOR ALL. Dono = quem chama: ninguém lê, altera ou apaga a
+-- visão de outra pessoa, nem manager (compartilhar com a equipe é outra decisão).
+-- O funil tem de ser da MESMA organização, senão a visão apontaria para fora.
+drop policy if exists crm_saved_views_select on public.crm_saved_views;
+create policy crm_saved_views_select on public.crm_saved_views
+  for select using (
+    owner_user_id = (select auth.uid())
+    and organization_id in (select public.fn_user_org_ids())
+  );
+
+drop policy if exists crm_saved_views_insert on public.crm_saved_views;
+create policy crm_saved_views_insert on public.crm_saved_views
+  for insert with check (
+    owner_user_id = (select auth.uid())
+    and organization_id in (select public.fn_user_org_ids())
+    and exists (
+      select 1 from public.crm_pipelines p
+       where p.id = crm_saved_views.pipeline_id
+         and p.organization_id = crm_saved_views.organization_id
+    )
+  );
+
+drop policy if exists crm_saved_views_update on public.crm_saved_views;
+create policy crm_saved_views_update on public.crm_saved_views
+  for update using (
+    owner_user_id = (select auth.uid())
+    and organization_id in (select public.fn_user_org_ids())
+  )
+  with check (
+    owner_user_id = (select auth.uid())
+    and organization_id in (select public.fn_user_org_ids())
+    and exists (
+      select 1 from public.crm_pipelines p
+       where p.id = crm_saved_views.pipeline_id
+         and p.organization_id = crm_saved_views.organization_id
+    )
+  );
+
+drop policy if exists crm_saved_views_delete on public.crm_saved_views;
+create policy crm_saved_views_delete on public.crm_saved_views
+  for delete using (
+    owner_user_id = (select auth.uid())
+    and organization_id in (select public.fn_user_org_ids())
+  );
+
+revoke all on public.crm_saved_views from public, anon;
+grant select, insert, update, delete on public.crm_saved_views to authenticated;
+grant all on public.crm_saved_views to service_role;
+
+drop trigger if exists trg_crm_saved_views_updated_at on public.crm_saved_views;
+create trigger trg_crm_saved_views_updated_at
+  before update on public.crm_saved_views
+  for each row execute function public.fn_set_updated_at();
+
+comment on table public.crm_saved_views is
+  'Visões salvas da Lista do funil: filtros e ordem de UMA pessoa em UM funil. definition guarda ids (nunca rótulos), validada por FiltrosDaListaSchema na gravação e na leitura. Pessoal: RLS por dono. Migration 9705.';
+
+notify pgrst, 'reload schema';
+
+-- ---- leitura de crm_leads resolve a visibilidade uma vez por consulta (migration 9702) ----
+create or replace function public.fn_alcance_de_negocios_por_org()
+returns table (organization_id uuid, alcance text)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select uo.organization_id,
+         case
+           when uo.role in ('viewer', 'manager', 'admin') then 'todos'
+           when coalesce(o.settings ->> 'visibility_mode', 'own_and_unassigned') = 'all' then 'todos'
+           when coalesce(o.settings ->> 'visibility_mode', 'own_and_unassigned') = 'own_and_unassigned' then 'sem_dono'
+           else 'proprios'
+         end
+    from public.user_organizations uo
+    join public.organizations o on o.id = uo.organization_id
+   where uo.user_id = (select auth.uid())
+     and uo.revoked_at is null;
+$$;
+
+revoke all on function public.fn_alcance_de_negocios_por_org() from public;
+revoke execute on function public.fn_alcance_de_negocios_por_org() from anon;
+grant execute on function public.fn_alcance_de_negocios_por_org() to authenticated, service_role;
+
+comment on function public.fn_alcance_de_negocios_por_org() is
+  'Por organização em que a pessoa tem vínculo ativo, o alcance dela sobre os negócios: todos, sem_dono (os sem dono, além dos seus) ou proprios. Usada pela política crm_leads_select para resolver a visibilidade uma vez por consulta. Migration 9702.';
+
+drop policy if exists "crm_leads_select" on public.crm_leads;
+create policy "crm_leads_select" on public.crm_leads
+  for select using (
+    (select public.fn_is_platform_admin())
+    or organization_id in (
+      select a.organization_id from public.fn_alcance_de_negocios_por_org() a
+       where a.alcance = 'todos')
+    or (owner_user_id is null and organization_id in (
+      select a.organization_id from public.fn_alcance_de_negocios_por_org() a
+       where a.alcance in ('todos', 'sem_dono')))
+    or (owner_user_id = (select auth.uid()) and organization_id in (
+      select a.organization_id from public.fn_alcance_de_negocios_por_org() a))
+  );
+
+notify pgrst, 'reload schema';
+
+-- ---- contato só da própria organização: chave composta NOT VALID nas 20 tabelas graváveis por usuário (migration 9703) ----
+do $contato$
+declare
+  t text;
+  acao "char";
+  clausula text;
+  nome text;
+begin
+  foreach t in array array[
+    'ai_agent_runs', 'before_send_traces', 'contact_field_proposals', 'conversations',
+    'crm_lead_activities', 'crm_tasks', 'cron_jobs', 'demandas', 'followup_enrollments',
+    'import_rows', 'lead_checkpoints', 'lead_notes', 'lead_state', 'lead_state_transitions',
+    'llm_calls', 'messages', 'orders', 'send_ledger', 'voice_calls', 'webhook_lead_captures'
+  ] loop
+    -- Tabela ausente nesta instalação (pacote parcial): nada a fazer.
+    if to_regclass('public.' || t) is null then
+      continue;
+    end if;
+
+    nome := t || '_contato_da_mesma_org_fkey';
+    if exists (select 1 from pg_constraint where conrelid = ('public.' || t)::regclass and conname = nome) then
+      continue;
+    end if;
+
+    select c.confdeltype into acao
+      from pg_constraint c
+     where c.conrelid = ('public.' || t)::regclass
+       and c.contype = 'f'
+       and c.confrelid = 'public.contacts'::regclass
+       and pg_get_constraintdef(c.oid) ~ '^FOREIGN KEY \(contact_id\) '
+     limit 1;
+
+    clausula := case acao
+      when 'c' then 'on delete cascade'
+      when 'r' then 'on delete restrict'
+      when 'n' then 'on delete set null (contact_id)'
+      else 'on delete no action'
+    end;
+
+    execute format(
+      'alter table public.%I add constraint %I foreign key (contact_id, organization_id) '
+      'references public.contacts (id, organization_id) %s not valid',
+      t, nome, clausula);
+  end loop;
+end
+$contato$;
+
+-- ---- contato só da própria organização: tabelas de service role (migration 9704) ----
+do $contato_servico$
+declare
+  t text;
+  acao "char";
+  clausula text;
+  nome text;
+begin
+  foreach t in array array[
+    'agent_case_chat_messages', 'ai_reply_drafts', 'campaign_recipients',
+    'campaign_suppressions', 'channel_session_groups', 'google_ads_click_refs', 'job_queue',
+    'lgpd_requests', 'meta_ads_click_refs', 'meta_ctwa_click_dispatches',
+    'passagens_de_atendimento', 'prospecting_candidates'
+  ] loop
+    if to_regclass('public.' || t) is null then
+      continue;
+    end if;
+
+    nome := t || '_contato_da_mesma_org_fkey';
+    if exists (select 1 from pg_constraint where conrelid = ('public.' || t)::regclass and conname = nome) then
+      continue;
+    end if;
+
+    acao := null;
+    select c.confdeltype into acao
+      from pg_constraint c
+     where c.conrelid = ('public.' || t)::regclass
+       and c.contype = 'f'
+       and c.confrelid = 'public.contacts'::regclass
+       and pg_get_constraintdef(c.oid) ~ '^FOREIGN KEY \(contact_id\) '
+     limit 1;
+
+    clausula := case acao
+      when 'c' then 'on delete cascade'
+      when 'r' then 'on delete restrict'
+      when 'n' then 'on delete set null (contact_id)'
+      else 'on delete no action'
+    end;
+
+    execute format(
+      'alter table public.%I add constraint %I foreign key (contact_id, organization_id) '
+      'references public.contacts (id, organization_id) %s not valid',
+      t, nome, clausula);
+  end loop;
+end
+$contato_servico$;
+
+-- ---- contato só da própria organização: tabelas da loja de veículos (migration 9706) ----
+do $contato_loja$
+declare
+  t text;
+  acao "char";
+  clausula text;
+  nome text;
+begin
+  foreach t in array array['contact_documents', 'negociacoes_de_veiculo'] loop
+    if to_regclass('public.' || t) is null then
+      continue;
+    end if;
+
+    nome := t || '_contato_da_mesma_org_fkey';
+    if exists (select 1 from pg_constraint where conrelid = ('public.' || t)::regclass and conname = nome) then
+      continue;
+    end if;
+
+    acao := null;
+    select c.confdeltype into acao
+      from pg_constraint c
+     where c.conrelid = ('public.' || t)::regclass
+       and c.contype = 'f'
+       and c.confrelid = 'public.contacts'::regclass
+       and pg_get_constraintdef(c.oid) ~ '^FOREIGN KEY \(contact_id\) '
+     limit 1;
+
+    clausula := case acao
+      when 'c' then 'on delete cascade'
+      when 'r' then 'on delete restrict'
+      when 'n' then 'on delete set null (contact_id)'
+      else 'on delete no action'
+    end;
+
+    execute format(
+      'alter table public.%I add constraint %I foreign key (contact_id, organization_id) '
+      'references public.contacts (id, organization_id) %s not valid',
+      t, nome, clausula);
+  end loop;
+end
+$contato_loja$;
 
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --

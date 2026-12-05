@@ -40,7 +40,7 @@ const QUALQUER_FONTE = "__qualquer_fonte__";
 /** O formulário em gaveta vive na aba de automações — o "editar pelo formulário". */
 const VOLTAR = "/app/webhooks?aba=automacoes";
 
-function Cabecalho({ visual, titulo, etapa }: { visual: VisualDaCaixa; titulo: string; etapa?: string }) {
+export function Cabecalho({ visual, titulo, etapa }: { visual: VisualDaCaixa; titulo: string; etapa?: string }) {
   const Icone = visual.icon;
   return (
     <div className="flex items-start gap-2">
@@ -55,7 +55,7 @@ function Cabecalho({ visual, titulo, etapa }: { visual: VisualDaCaixa; titulo: s
   );
 }
 
-function Problemas({ lista }: { lista?: ProblemaDoDesenho[] }) {
+export function Problemas({ lista }: { lista?: ProblemaDoDesenho[] }) {
   const t = useT();
   if (!lista || lista.length === 0) return null;
   return (
@@ -284,11 +284,17 @@ export function PainelDasCondicoes({
   evento,
   etapa,
   onLinhas,
+  introducao,
+  semCabecalho = false,
 }: {
   dados: DadosDasCondicoes;
   evento: string;
   etapa?: string;
   onLinhas: (linhas: LinhaDeCondicao[]) => void;
+  /** Texto de abertura próprio (o Se/Senão explica Sim/Não, não "nada acontece"). */
+  introducao?: string;
+  /** O Se/Senão já tem cabeçalho e problemas próprios. */
+  semCabecalho?: boolean;
 }) {
   const t = useT();
   const { data: funisRes } = usePipelines();
@@ -348,10 +354,14 @@ export function PainelDasCondicoes({
 
   return (
     <div className="space-y-4">
-      <Cabecalho visual={VISUAL_DAS_CONDICOES} titulo={t("Condições")} etapa={etapa} />
-      <Problemas lista={dados.problemas} />
+      {semCabecalho ? null : (
+        <>
+          <Cabecalho visual={VISUAL_DAS_CONDICOES} titulo={t("Condições")} etapa={etapa} />
+          <Problemas lista={dados.problemas} />
+        </>
+      )}
       <p className="text-sm text-text-muted">
-        {t("Todas as condições precisam valer para as ações rodarem. Se alguma não valer, nada acontece.")}
+        {t(introducao ?? "Todas as condições precisam valer para as ações rodarem. Se alguma não valer, nada acontece.")}
       </p>
       {!evento ? (
         <p className="text-sm text-text-muted">{t("Escolha o gatilho primeiro: cada gatilho tem os seus campos.")}</p>

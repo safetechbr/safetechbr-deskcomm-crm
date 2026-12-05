@@ -413,3 +413,116 @@ describe("o índice da página (migration + apêndice no baseline)", () => {
     expect(baseline).toMatch(/create index if not exists idx_crm_leads_org_pipeline_position_id/i);
   });
 });
+
+/**
+ * FILTROS E ORDEM NA CONSULTA (#3172, fatia 2).
+ *
+ * O dublê aplica `eq`/`is`/`in`/`or` simples, `order` e `range` de verdade, então
+ * estes casos medem o que a rota PEDE ao banco e o `has_more` da página FILTRADA.
+ * A semântica de cada filtro (etiqueta nas três caixas, valor com moeda, dias na
+ * etapa) é medida em `lib/leads/filtros-da-lista.test.ts` e, contra um PostgREST
+ * de verdade, na prova da tarefa V4.
+ */
+describe("GET /api/v1/pipelines/[id]/leads — filtros e ordem", () => {
+  const U1 = "11111111-1111-4111-8111-111111111111";
+  const U2 = "22222222-2222-4222-8222-222222222222";
+
+  const DONOS: LeadRow[] = [
+    daLista("l1", { position_in_stage: 10, owner_user_id: U1, status: "open", value_cents: 500 }),
+    daLista("l2", { position_in_stage: 20, owner_user_id: U2, status: "open", value_cents: 900 }),
+    daLista("l3", { position_in_stage: 30, owner_user_id: U1, status: "won", value_cents: 100 }),
+    daLista("l4", { position_in_stage: 40, owner_user_id: U1, status: "open", value_cents: 700 }),
+  ];
+
+  it("sem parâmetro novo, a ordem continua a do quadro", async () => {
+    authOk();
+    makeDb({ leads: DONOS });
+    const { GET } = await import("./route");
+    const { data } = await corpo(await GET(requisicao(), ctx()));
+    expect(data.map((l) => l.id)).toEqual(["l1", "l2", "l3", "l4"]);
+  });
+
+  it("⭐ o filtro entra ANTES da página: página 1 do filtro tem os do filtro, e o `has_more` é do filtrado", async () => {
+    authOk();
+    makeDb({ leads: DONOS });
+    const { GET } = await import("./route");
+
+    // U1 tem 3 negócios (l1, l3, l4); `status=open` deixa l1 e l4.
+    const p1 = await corpo(await GET(requisicao(`?owner=${U1}&status=open&per_page=1`), ctx()));
+    expect(p1.data.map((l) => l.id)).toEqual(["l1"]);
+    expect(p1.meta?.has_more).toBe(true);
+
+    const p2 = await corpo(await GET(requisicao(`?owner=${U1}&status=open&per_page=1&page=2`), ctx()));
+    expect(p2.data.map((l) => l.id)).toEqual(["l4"]);
+    expect(p2.meta?.has_more).toBe(false);
+  });
+
+  it("ordena pela coluna pedida e mantém a página determinística", async () => {
+    authOk();
+    makeDb({ leads: DONOS });
+    const { GET } = await import("./route");
+    const { data } = await corpo(await GET(requisicao("?ordem=valor:desc"), ctx()));
+    expect(data.map((l) => l.id)).toEqual(["l2", "l4", "l1", "l3"]);
+  });
+
+  it("ordem por etapa pede o embed da posição e NÃO o devolve na linha", async () => {
+    authOk();
+    // O banco real devolve `etapa: { position }` por causa do embed; o dublê o
+    // devolve porque a linha já o traz. A rota tem de tirá-lo antes de responder.
+    const comEmbed = DONOS.map((l) => ({ ...l, etapa: { position: 1000 } }) as unknown as LeadRow);
+    makeDb({ leads: comEmbed });
+    const { GET } = await import("./route");
+
+    const porEtapa = await GET(requisicao("?ordem=etapa:asc"), ctx());
+    expect(porEtapa.status).toBe(200);
+    const a = (await porEtapa.json()) as { data: Array<Record<string, unknown>> };
+    expect(a.data).toHaveLength(4);
+    expect(a.data.every((l) => !("etapa" in l))).toBe(true);
+
+    // Sem ordem por etapa, o campo do dublê passa como qualquer outra coluna:
+    // prova que o teste acima mede a remoção, e não um dublê que nunca o trouxe.
+    const semOrdem = await GET(requisicao(), ctx());
+    const b = (await semOrdem.json()) as { data: Array<Record<string, unknown>> };
+    expect(b.data.every((l) => "etapa" in l)).toBe(true);
+  });
+
+  const recusas: Array<[string, string, string]> = [
+    ["?status=xxx", "status", "status inválido"],
+    ["?owner=joao", "owner", "dono que não é uuid"],
+    ["?modo=xou", "modo", "modo de etiqueta inválido"],
+    ["?valor_min=abc", "valor_min", "valor não numérico"],
+    ["?overdue=1", "hoje", "atrasado sem o dia de quem olha"],
+    ["?ordem=stage_id:asc", "ordem", "ordem por coluna fora da lista"],
+    ["?ordem=valor:cima", "ordem", "direção inválida"],
+  ];
+  for (const [qs, parametro, nome] of recusas) {
+    it(`422 nomeando o parâmetro: ${nome}`, async () => {
+      authOk();
+      makeDb({ leads: DONOS });
+      const { GET } = await import("./route");
+      const res = await GET(requisicao(qs), ctx());
+      expect(res.status).toBe(422);
+      const body = (await res.json()) as { error: { code: string; details?: { parametro?: string } } };
+      expect(body.error.code).toBe("validation_failed");
+      expect(body.error.details?.parametro).toBe(parametro);
+    });
+  }
+
+  it("filtro inválido não custa uma ida ao banco", async () => {
+    authOk();
+    const db = makeDb({ leads: DONOS });
+    const from = vi.spyOn(db.client, "from");
+    const { GET } = await import("./route");
+    const res = await GET(requisicao("?status=xxx"), ctx());
+    expect(res.status).toBe(422);
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it("funil de outro tenant continua 404 mesmo com filtro", async () => {
+    authOk();
+    makeDb({ leads: DONOS });
+    const { GET } = await import("./route");
+    const res = await GET(requisicao(`?owner=${U1}`, OUTRO_PIPE), ctx(OUTRO_PIPE));
+    expect(res.status).toBe(404);
+  });
+});

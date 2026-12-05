@@ -533,7 +533,9 @@ describe.skipIf(!temAwk)("recriar o que falta: o comando INTEIRO, nunca o nome",
       const saida = execFileSync("awk", [programaAwkRecria(), f, baseline], {
         encoding: "utf8",
       });
-      expect(saida).toMatch(/create policy "crm_leads_select" on public\.crm_leads/);
+      // Com ou sem aspas: a migration 9702 recriou a política sem elas, e é a última
+      // definição do baseline que a cura devolve.
+      expect(saida).toMatch(/create policy "?crm_leads_select"? on public\.crm_leads/);
       expect(saida.trim().endsWith(";")).toBe(true);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
