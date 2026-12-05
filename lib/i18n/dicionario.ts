@@ -13613,6 +13613,13 @@ export const DICIONARIO: Traducoes = {
   "Imagem da resposta rápida": { es: "Imagen de la respuesta rápida" },
   "Remover imagem": { es: "Quitar imagen" },
   "Prévia da imagem": { es: "Vista previa de la imagen" },
+  "A mídia precisa ser JPG, PNG, vídeo MP4 ou áudio (OGG, MP3, AAC, AMR ou WAV).": { es: "El medio debe ser JPG, PNG, video MP4 o audio (OGG, MP3, AAC, AMR o WAV)." },
+  "O arquivo precisa ser JPG, PNG ou vídeo MP4.": { es: "El archivo debe ser JPG, PNG o video MP4." },
+  "Fotos ou vídeos (opcional)": { es: "Fotos o videos (opcional)" },
+  "Foto JPG ou PNG até 5 MB; vídeo MP4 até 16 MB. Vai junto com o texto.": { es: "Foto JPG o PNG hasta 5 MB; video MP4 hasta 16 MB. Va junto con el texto." },
+  "Vídeo da resposta rápida": { es: "Video de la respuesta rápida" },
+  "Prévia do vídeo": { es: "Vista previa del video" },
+  "Adicionar foto ou vídeo": { es: "Agregar foto o video" },
   "Adicionar imagem": { es: "Agregar imagen" },
   "Cada resposta rápida tem no máximo 5 imagens.": {
     es: "Cada respuesta rápida admite un máximo de 5 imágenes.",

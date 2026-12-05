@@ -147,10 +147,11 @@ describe("o farejador decide pelo BYTES — e o áudio é tipo de `midias`", () 
     );
   });
 
-  it("não confunde VÍDEO com áudio: o contêiner MP4 fica de fora", () => {
-    // `ftyp` é a assinatura de MP4 e de M4A ao mesmo tempo. Um farejador que a
-    // aceitasse gravaria o vídeo do operador como áudio do recurso.
-    expect(farejarTipoDeMidia(new Uint8Array(MP4))).toBeNull();
+  it("não confunde VÍDEO com áudio: o contêiner MP4 vira vídeo, nunca áudio", () => {
+    // `ftyp` é a assinatura de MP4 e de M4A ao mesmo tempo. Um farejador de
+    // ÁUDIO que a aceitasse gravaria o vídeo do operador como áudio do recurso;
+    // desde as mensagens prontas no painel, `ftyp` é aceito como VÍDEO.
+    expect(farejarTipoDeMidia(new Uint8Array(MP4))).toBe("video/mp4");
     expect(farejarTipoDeMidia(new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0, 0]))).toBeNull();
     expect(farejarTipoDeMidia(new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61]))).toBeNull();
   });
@@ -226,7 +227,9 @@ describe("POST /message-templates/:id/midias — áudio", () => {
   it("tipo não aceito: 415 e nada sobe", async () => {
     template({ id: TPL, owner_user_id: USER, midias: [] });
 
-    const r = await POST(multipart(MP4, "clipe.m4a", "audio/mp4"), params);
+    // WebM/Matroska (EBML) segue fora: a assinatura é a mesma de áudio e vídeo.
+    const webm = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0, 0, 0, 0, 0]);
+    const r = await POST(multipart(webm, "clipe.webm", "audio/webm"), params);
 
     expect(r.status).toBe(415);
     expect(h.storage.upload).not.toHaveBeenCalled();

@@ -28,6 +28,7 @@ import {
   MAXIMO_DE_MIDIAS,
   TAMANHO_MAXIMO_DA_MIDIA,
   TAMANHO_MAXIMO_DO_AUDIO,
+  mimeDaMidia,
   ehMidiaDeAudio,
   midiaDeAudioDe,
   type MidiaDeTemplate,
@@ -175,12 +176,18 @@ export function TemplateFormDialog({ open, onOpenChange, canShare, template }: P
     for (const file of Array.from(lista)) {
       // A MESMA régua da rota (que confere pela ASSINATURA dos bytes): aqui é
       // só o aviso honesto antes do upload, não a autorização.
-      if (!/^image\/(jpeg|png)$/.test(file.type)) {
-        toast.error(t("A imagem precisa ser JPG ou PNG."));
+      const video = file.type === "video/mp4";
+      if (!video && !/^image\/(jpeg|png)$/.test(file.type)) {
+        toast.error(t("O arquivo precisa ser JPG, PNG ou vídeo MP4."));
         continue;
       }
-      if (file.size > TAMANHO_MAXIMO_DA_MIDIA) {
+      if (!video && file.size > TAMANHO_MAXIMO_DA_MIDIA) {
         toast.error(t("A imagem precisa ter até 5 MB."));
+        continue;
+      }
+      // Vídeo tem o teto do áudio (16 MB), o mesmo da rota (`tetoDaMidia`).
+      if (video && file.size > TAMANHO_MAXIMO_DO_AUDIO) {
+        toast.error(t("O vídeo precisa ter até 16 MB."));
         continue;
       }
       aceitas.push(file);
@@ -432,19 +439,28 @@ export function TemplateFormDialog({ open, onOpenChange, canShare, template }: P
               é dele: o que entra na conversa tem de ser o que ele viu aqui.
             */
             <div className="space-y-2">
-              <Label htmlFor="tpl-midias">{t("Imagens (opcional)")}</Label>
+              <Label htmlFor="tpl-midias">{t("Fotos ou vídeos (opcional)")}</Label>
               <p className="text-xs text-muted-foreground">
-                {t("JPG ou PNG, até 5 MB por imagem. A imagem vai junto com o texto.")}
+                {t("Foto JPG ou PNG até 5 MB; vídeo MP4 até 16 MB. Vai junto com o texto.")}
               </p>
               {(mantidas.length > 0 || novas.length > 0) && (
                 <ul className="flex flex-wrap gap-2">
                   {mantidas.map((midia) => (
                     <li key={midia.storage_path} className="relative">
-                      <img
-                        src={urlDaGravada(midia)}
-                        alt={t("Imagem da resposta rápida")}
-                        className="size-16 rounded-xl border border-border/60 object-cover shadow-xs"
-                      />
+                      {mimeDaMidia(midia.storage_path).startsWith("video/") ? (
+                        <video
+                          src={urlDaGravada(midia)}
+                          aria-label={t("Vídeo da resposta rápida")}
+                          muted
+                          className="size-16 rounded-xl border border-border/60 object-cover shadow-xs"
+                        />
+                      ) : (
+                        <img
+                          src={urlDaGravada(midia)}
+                          alt={t("Imagem da resposta rápida")}
+                          className="size-16 rounded-xl border border-border/60 object-cover shadow-xs"
+                        />
+                      )}
                       <button
                         type="button"
                         onClick={() => setRemovidas((atual) => [...atual, midia.storage_path])}
@@ -457,11 +473,20 @@ export function TemplateFormDialog({ open, onOpenChange, canShare, template }: P
                   ))}
                   {novas.map((file, i) => (
                     <li key={`${file.name}-${i}`} className="relative">
-                      <img
-                        src={urlsNovas[i]}
-                        alt={t("Prévia da imagem")}
-                        className="size-16 rounded-xl border border-border/60 object-cover shadow-xs"
-                      />
+                      {file.type.startsWith("video/") ? (
+                        <video
+                          src={urlsNovas[i]}
+                          aria-label={t("Prévia do vídeo")}
+                          muted
+                          className="size-16 rounded-xl border border-border/60 object-cover shadow-xs"
+                        />
+                      ) : (
+                        <img
+                          src={urlsNovas[i]}
+                          alt={t("Prévia da imagem")}
+                          className="size-16 rounded-xl border border-border/60 object-cover shadow-xs"
+                        />
+                      )}
                       <button
                         type="button"
                         onClick={() => setNovas((atual) => atual.filter((_, j) => j !== i))}
@@ -478,7 +503,7 @@ export function TemplateFormDialog({ open, onOpenChange, canShare, template }: P
                 <Input
                   id="tpl-midias"
                   type="file"
-                  accept="image/jpeg,image/png"
+                  accept="image/jpeg,image/png,video/mp4"
                   multiple
                   className="sr-only"
                   onChange={(e) => {
@@ -492,7 +517,7 @@ export function TemplateFormDialog({ open, onOpenChange, canShare, template }: P
                   htmlFor="tpl-midias"
                   className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-border/60 bg-surface px-4 py-1.5 text-sm shadow-xs transition-colors hover:bg-muted/50"
                 >
-                  {t("Adicionar imagem")}
+                  {t("Adicionar foto ou vídeo")}
                 </Label>
                 {estourou && (
                   <p className="text-xs text-destructive">
