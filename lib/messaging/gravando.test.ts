@@ -6,8 +6,6 @@
  */
 import { describe, expect, it, vi } from "vitest";
 
-import { getAdapter } from "@/lib/channels";
-
 import {
   RENOVACAO_DA_GRAVACAO_MS,
   TETO_DA_GRAVACAO_MS,
@@ -68,7 +66,7 @@ describe("simularGravacao", () => {
   it("presença recusada: a espera continua e nada lança", async () => {
     const r = relogio();
     const signalRecording = vi.fn(async () => {
-      throw new Error("waha_404");
+      throw new Error("transporte_404");
     });
     const esperado = await simularGravacao({ ...BASE, adapter: { signalRecording }, ms: 12_000, dormir: r.dormir });
     expect(esperado).toBe(12_000);
@@ -88,12 +86,5 @@ describe("msDeGravacaoParaEnvio", () => {
     expect(msDeGravacaoParaEnvio({ type: "audio", simular_gravacao_ms: 8000 })).toBe(8000);
     expect(msDeGravacaoParaEnvio({ type: "image", simular_gravacao_ms: 8000 })).toBe(0);
     expect(msDeGravacaoParaEnvio({ type: "audio" })).toBe(0);
-  });
-});
-
-describe("adapters", () => {
-  it("o WAHA sabe sinalizar gravação; canal intermediado não", () => {
-    expect(getAdapter("waha").signalRecording).toBeTypeOf("function");
-    expect(getAdapter("zernio").signalRecording).toBeUndefined();
   });
 });
