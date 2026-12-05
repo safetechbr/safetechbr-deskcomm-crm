@@ -300,7 +300,7 @@ export function HistoricoDeVendasClient({
         </div>
       ) : (
         <div
-          className="ds-entra overflow-x-auto rounded-xl border border-border/60 bg-surface shadow-xs"
+          className="ds-entra hidden overflow-x-auto rounded-xl border border-border/60 bg-surface shadow-xs md:block"
           style={{ animationDelay: "250ms" }}
         >
           <table className="w-full text-sm">
@@ -378,7 +378,86 @@ export function HistoricoDeVendasClient({
           </table>
         </div>
       )}
+
+      {lista.length > 0 ? (
+        <ul className="grid gap-3 md:hidden" data-testid="historico-cartoes">
+          {lista.map((n) => (
+            <CartaoDaNegociacao key={n.id} negociacao={n} podeExcluir={podeExcluir} />
+          ))}
+        </ul>
+      ) : null}
     </div>
+  );
+}
+
+/** Versão de celular de uma linha do histórico: o que a tabela mostra em colunas, empilhado. */
+function CartaoDaNegociacao({ negociacao: n, podeExcluir }: { negociacao: Negociacao; podeExcluir: boolean }) {
+  const t = useT();
+  const veiculo = tituloDoVeiculoDaNegociacao(n.veiculo);
+  return (
+    <li
+      className="ds-entra overflow-hidden rounded-2xl border border-border/60 bg-surface shadow-xs"
+      data-testid={`historico-cartao-${n.numero}`}
+    >
+      <div className="flex items-start justify-between gap-3 p-3.5">
+        <div className="min-w-0">
+          <div className="truncate font-semibold">{n.cliente?.nome || t("Cliente não identificado")}</div>
+          <div className="text-xs text-muted-foreground">
+            {new Date(dataDaNegociacao(n)).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}
+          </div>
+        </div>
+        <div className="flex shrink-0 flex-col items-end gap-1.5">
+          <span className="font-mono text-xs text-muted-foreground">#{String(n.numero).padStart(4, "0")}</span>
+          <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${COR_DO_STATUS[n.status]}`}>
+            {t(ROTULO_DO_STATUS_DA_NEGOCIACAO[n.status])}
+          </span>
+        </div>
+      </div>
+
+      <div className="grid gap-1.5 border-t border-border/50 px-3.5 py-3 text-sm">
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-muted-foreground">{n.tipo === "venda" ? t("Venda") : t("Compra")}</span>
+          <span className="min-w-0 truncate text-right">
+            {veiculo || "—"}
+            {n.veiculo?.placa ? <span className="text-muted-foreground"> · {n.veiculo.placa}</span> : null}
+          </span>
+        </div>
+        {n.troca?.modelo ? (
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-muted-foreground">{t("Troca")}</span>
+            <span className="min-w-0 truncate text-right">{tituloDoVeiculoDaNegociacao(n.troca)}</span>
+          </div>
+        ) : null}
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-muted-foreground">{t("Pagamento")}</span>
+          <span>{formasDe(n, t)}</span>
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between gap-3 border-t border-border/50 px-3.5 py-3">
+        <span className="text-sm text-muted-foreground">{t("Total")}</span>
+        <span className="text-lg font-semibold tabular-nums">
+          {formatarPreco(resumoDaNegociacao(n).total_cents, n.moeda)}
+        </span>
+      </div>
+
+      {n.status !== "cancelada" || podeExcluir ? (
+        <div className="flex items-center gap-2 border-t border-border/50 p-3">
+          {n.status !== "cancelada" ? (
+            <a
+              href={`/api/v1/pdv/negociacoes/${n.id}/contrato`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-full border border-border/80 text-sm font-medium text-accent transition-colors hover:bg-accent-soft focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent/30"
+            >
+              <FileText className="size-4" aria-hidden />
+              {t("Contrato")}
+            </a>
+          ) : null}
+          {podeExcluir ? <ExcluirNegociacao negociacao={n} /> : null}
+        </div>
+      ) : null}
+    </li>
   );
 }
 

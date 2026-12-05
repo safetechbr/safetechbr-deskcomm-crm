@@ -53,7 +53,7 @@ const ESTADOS_CIVIS = [
 
 function Rotulo({ texto, obrigatorio }: { texto: string; obrigatorio?: boolean }) {
   return (
-    <span className="text-muted-foreground">
+    <span className="block truncate text-muted-foreground">
       {texto}
       {obrigatorio ? <span aria-hidden> *</span> : null}
     </span>
@@ -495,7 +495,7 @@ function Formulario({
                   data-testid="pdv-novo-cliente-profissao"
                 />
               </label>
-              <label className="block">
+              <label className="col-span-2 block sm:col-span-1">
                 <Rotulo texto={t("RG")} obrigatorio={pf} />
                 <input
                   value={c.rg ?? ""}
@@ -505,8 +505,8 @@ function Formulario({
                   data-testid="pdv-novo-cliente-rg"
                 />
               </label>
-              <div className="grid grid-cols-[1fr_4.5rem] gap-2">
-                <label className="block">
+              <div className="col-span-2 grid grid-cols-[minmax(0,1fr)_5rem] gap-2 sm:col-span-1">
+                <label className="block min-w-0">
                   <Rotulo texto={t("Órgão expedidor")} obrigatorio={pf && comRg} />
                   <input
                     value={c.rg_orgao_expedidor ?? ""}
@@ -517,7 +517,7 @@ function Formulario({
                     data-testid="pdv-novo-cliente-rg-orgao"
                   />
                 </label>
-                <label className="block">
+                <label className="block min-w-0">
                   <Rotulo texto={t("UF")} obrigatorio={pf && comRg} />
                   <input
                     value={c.rg_uf ?? ""}
