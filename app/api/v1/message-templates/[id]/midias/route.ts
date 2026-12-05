@@ -10,7 +10,7 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  * serve), e o prefixo é `<org>/templates/<template>/`.
  *
  * O caminho é gerado AQUI, nunca aceito do cliente. O formato é decidido pela
- * ASSINATURA dos bytes (`farejarTipoDeMidia`: JPEG/PNG, OGG/MP3/AAC/AMR/WAV),
+ * ASSINATURA dos bytes (`farejarTipoDeMidia`: JPEG/PNG, OGG/MP3/AAC/AMR/WAV, MP4),
  * não pelo `content-type` que o navegador declarou: esse é do cliente, e o
  * arquivo vai ser servido ao WhatsApp de outra pessoa.
  *
@@ -114,7 +114,7 @@ export async function POST(req: NextRequest, { params }: RouteParams): Promise<R
   if (!tipo) {
     return fail(
       "unsupported_media_type",
-      t("A mídia precisa ser JPG, PNG ou áudio (OGG, MP3, AAC, AMR ou WAV)."),
+      t("A mídia precisa ser JPG, PNG, vídeo MP4 ou áudio (OGG, MP3, AAC, AMR ou WAV)."),
       415,
       {
         requestId,

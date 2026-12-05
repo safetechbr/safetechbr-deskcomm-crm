@@ -54,6 +54,7 @@ import {
   phoneToWhatsappId,
 } from "@/lib/messaging/contact-card";
 import type { ListMessagesQuery, SendMessageInput } from "@/lib/schemas";
+import { msDeGravacaoParaEnvio, simularGravacao } from "@/lib/messaging/gravando";
 import { sendTemplateForSession } from "@/lib/channels/meta/send-template-for-session";
 import { emitirFalhaDeEntrega } from "@/lib/messaging/falha-de-entrega";
 import { previaDaMensagem } from "@/lib/messaging/previa-da-mensagem";
@@ -1137,6 +1138,15 @@ export async function sendMessageHandler(
           throw new Error(`storage_sign_failed: ${signErr?.message ?? "no_url"}`);
         }
         const filename = input.media_storage_path.split("/").pop() ?? undefined;
+        // Resposta pronta de áudio: "gravando áudio…" pelo tempo do áudio antes
+        // de ele sair. A presença nunca impede o envio (falha é logada lá).
+        await simularGravacao({
+          adapter,
+          organizationId: ctx.organization_id,
+          sessionRef: resolveSessionRef(c.channel_sessions),
+          recipient: chatId,
+          ms: msDeGravacaoParaEnvio(input),
+        });
         await checkBoundary();
         ({ externalId } = await adapter.send({
           beforeSend: checkBoundary,

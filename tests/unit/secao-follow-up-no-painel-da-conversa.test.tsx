@@ -72,6 +72,8 @@ let authRole = "manager";
 const get = vi.fn();
 const post = vi.fn();
 const patch = vi.fn();
+// O bloco de respostas prontas tem consulta própria; este teste mede outra seção do painel.
+vi.mock("@/components/inbox/RespostasProntasDoPainel", () => ({ RespostasProntasDoPainel: () => null }));
 vi.mock("@/lib/api/client", () => ({
   apiClient: {
     get: (...args: unknown[]) => get(...args),

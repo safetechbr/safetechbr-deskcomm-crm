@@ -51,6 +51,8 @@ import { cn } from "@/lib/utils";
 import { resolveSharedContact } from "@/lib/messaging/contact-card";
 import { BarraDeRecursos } from "@/components/inbox/composer/BarraDeRecursos";
 import { type Recurso } from "@/lib/inbox/recursos";
+import { EVENTO_APLICAR_RESPOSTA, type AplicarRespostaDetalhe } from "@/lib/inbox/aplicar-resposta";
+import { duracaoDoAudioMs } from "@/lib/inbox/duracao-do-audio";
 import type { Message } from "@/lib/types/messaging";
 
 export interface ComposerHandle {
@@ -514,6 +516,28 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
   }
 
   /**
+   * O painel lateral (`RespostasProntasDoPainel`) entrega a resposta pronta
+   * por evento de janela — o MESMO `applyTemplate` da barra. Sem array de
+   * dependências de propósito: re-assina a cada render para nunca chamar um
+   * `applyTemplate` velho (com outro contato ou outra conversa).
+   */
+  useEffect(() => {
+    const ouvir = (e: Event) => {
+      const recurso = (e as CustomEvent<AplicarRespostaDetalhe>).detail?.recurso;
+      if (recurso) void applyTemplate(recurso);
+    };
+    window.addEventListener(EVENTO_APLICAR_RESPOSTA, ouvir);
+    return () => window.removeEventListener(EVENTO_APLICAR_RESPOSTA, ouvir);
+  });
+
+  /**
+   * Os áudios que vieram de RESPOSTA PRONTA. Só eles saem com
+   * `simular_gravacao_ms` ("gravando áudio…" antes do envio): o áudio gravado
+   * agora pelo operador já foi gravado de verdade.
+   */
+  const audiosDeResposta = useRef(new WeakSet<File>());
+
+  /**
    * Baixa os BYTES de uma imagem do template (#2526).
    *
    * Pela própria origem (`/midias/:indice` devolve o corpo, não um 302): o
@@ -579,6 +603,9 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
       const arquivos = await Promise.all(
         payload.midias.map((midia, indice) => arquivoDaMidia(template.id, midia, indice)),
       );
+      for (const arquivo of arquivos) {
+        if (arquivo.type.startsWith("audio/")) audiosDeResposta.current.add(arquivo);
+      }
       setPendingEm("reply");
       setPendingFiles(arquivos);
       // Áudio NÃO leva legenda em nenhum adaptador de canal
@@ -657,17 +684,24 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
           );
           return;
         }
-        send.mutate(
-          {
-            conversation_id: conversationId,
-            type: uploaded.kind,
-            body: legenda,
-            media_storage_path: uploaded.storage_path,
-            media_mime: uploaded.media_mime,
-            media_size_bytes: uploaded.media_size_bytes,
-          },
-          { onSuccess: proximo },
-        );
+        const enviar = (gravacaoMs: number | null) =>
+          send.mutate(
+            {
+              conversation_id: conversationId,
+              type: uploaded.kind,
+              body: legenda,
+              media_storage_path: uploaded.storage_path,
+              media_mime: uploaded.media_mime,
+              media_size_bytes: uploaded.media_size_bytes,
+              ...(gravacaoMs ? { simular_gravacao_ms: gravacaoMs } : {}),
+            },
+            { onSuccess: proximo },
+          );
+        if (uploaded.kind === "audio" && audiosDeResposta.current.has(arquivo)) {
+          void duracaoDoAudioMs(arquivo).then(enviar);
+          return;
+        }
+        enviar(null);
       })
       .catch(() => {
         // toast já disparado pelo onError de useUploadMedia; diálogo fica aberto p/ retry

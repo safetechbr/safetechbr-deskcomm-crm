@@ -410,6 +410,17 @@ export interface ChannelAdapter {
   }): Promise<void>;
 
   /**
+   * "gravando áudio…" no aparelho do cliente, antes de uma resposta pronta de
+   * áudio (`lib/messaging/gravando.ts`). OPCIONAL e LANÇA quando o transporte
+   * recusa, pelo mesmo motivo de `signalTyping`: quem chama decide engolir.
+   * Canal sem presença de gravação não implementa — e aí não há espera.
+   */
+  signalRecording?(input: ChannelTenantScope & {
+    sessionRef: string;
+    recipient: string;
+  }): Promise<void>;
+
+  /**
    * Troca o texto de uma mensagem que o próprio atendente já enviou.
    *
    * `externalId` é o que o CRM gravou (`messages.external_id`); `recipient` é o

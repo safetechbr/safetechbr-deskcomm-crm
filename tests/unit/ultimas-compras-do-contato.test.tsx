@@ -31,6 +31,8 @@ import {
   type LeadGanhoRow,
 } from "@/lib/leads/compras-do-contato";
 
+// O bloco de respostas prontas tem consulta própria; este teste mede outra seção do painel.
+vi.mock("@/components/inbox/RespostasProntasDoPainel", () => ({ RespostasProntasDoPainel: () => null }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (s: string) => s }));
 vi.mock("@/hooks/i18n/useLocaleDeData", () => ({ useLocaleDeData: () => undefined }));
 
