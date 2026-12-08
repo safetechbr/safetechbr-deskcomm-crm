@@ -4,6 +4,7 @@ import { traduzir } from "@/lib/i18n/dicionario";
 import { normalizarIdioma } from "@/lib/i18n/idiomas";
 import { SEM_PREFERENCIA_DE_IDIOMA } from "@/lib/schemas/settings";
 import { ProfileForm } from "./_form";
+import { TrocarEmail } from "./_trocar-email";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +12,8 @@ export default async function ProfilePage() {
   const user = await requireAuth();
   // `locale` já vem tipado em AuthUser (loadAuthUser lê user_metadata.locale) —
   // o comentário antigo dizia que não vinha; estava desatualizado. `timezone`
-  // não está em AuthUser e segue pelo cast do meta, como full_name/avatar_url.
+  // não está em AuthUser e segue pelo cast do meta, como full_name/avatar_url
+  // (este já resolvido por `urlDaFotoDoPerfil`: foto enviada vence URL antiga).
   const meta = user as unknown as {
     full_name: string | null;
     avatar_url: string | null;
@@ -36,12 +38,12 @@ export default async function ProfilePage() {
         <div className="min-w-0 flex-1">
         <h1 className="text-2xl font-semibold tracking-tight">{traduzir("Perfil", idioma)}</h1>
         <p className="text-sm text-muted-foreground">
-          {traduzir("Informações pessoais. Email só pode ser trocado em breve.", idioma)}
+          {traduzir("Informações pessoais.", idioma)}
         </p>
       </div>
       </header>
+      <TrocarEmail email={user.email} />
       <ProfileForm
-        email={user.email}
         initialFullName={meta.full_name}
         initialAvatarUrl={meta.avatar_url}
         initialLocale={user.locale ? normalizarIdioma(user.locale) : SEM_PREFERENCIA_DE_IDIOMA}

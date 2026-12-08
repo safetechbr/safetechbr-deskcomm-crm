@@ -8,6 +8,15 @@ import { DEFAULT_APP_NAME, resolveBranding } from "@/lib/branding";
 const RAIZ = process.cwd();
 
 describe("resolveBranding", () => {
+  it.each(["Deskcomm", "DeskcommCRM", " Deskcomm CRM ", "DESKCOMM-CRM"])(
+    "atualiza a marca anterior (%s)",
+    (nome) => expect(resolveBranding(nome, null).name).toBe(DEFAULT_APP_NAME),
+  );
+
+  it("preserva nomes personalizados que incluem a marca anterior", () => {
+    expect(resolveBranding("Deskcomm Serviços", null).name).toBe("Deskcomm Serviços");
+  });
+
   it("cai no padrão quando não há marca configurada", () => {
     expect(resolveBranding(undefined, undefined)).toEqual({
       name: DEFAULT_APP_NAME,
@@ -208,6 +217,11 @@ type EntradaDeMarca = {
 };
 
 const MARCA_CONGELADA: Record<string, EntradaDeMarca> = {
+  "lib/branding.ts": {
+    categoria: "INFRA",
+    motivo: "reconhece a marca anterior em configurações existentes para exibir a marca atual.",
+    marcas: ["deskcomm"],
+  },
   // ─── INFRA — chaves de storage/evento do bloco recolhível do Inbox. ───
   "components/inbox/AcoesDaConversa.tsx": {
     categoria: "INFRA",
@@ -728,8 +742,8 @@ describe("catraca de marca no que o GoTrue renderiza", () => {
     "supabase/config.toml": {
       categoria: "DEV",
       motivo:
-        "config do Supabase LOCAL (o `supabase start` de dev e do CI). NÃO embarca na imagem e NÃO alcança clone nenhum: um self-hoster usa um projeto na nuvem do Supabase, cuja config de auth vem do marca-emails.sh, ou um GoTrue próprio, que lê env. `project_id` ainda nomeia os contêineres locais (supabase_auth_deskcomm-crm) e os assuntos são o que a suíte local envia",
-      marcas: ["deskcomm-crm", "deskcommcrm", "deskcommcrm"],
+        "config do Supabase LOCAL (o `supabase start` de dev e do CI). NÃO embarca na imagem e NÃO alcança clone nenhum: um self-hoster usa um projeto na nuvem do Supabase, cuja config de auth vem do marca-emails.sh, ou um GoTrue próprio, que lê env. `project_id` ainda nomeia os contêineres locais (supabase_auth_deskcomm-crm) para preservar a instância e os volumes existentes",
+      marcas: ["deskcomm-crm"],
     },
   };
 
@@ -865,6 +879,36 @@ type CategoriaDeHost =
 type EntradaDeHost = { categoria: CategoriaDeHost; motivo: string };
 
 const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
+  "sistemas.sefaz.pi.gov.br": {
+    categoria: "CONSOLE",
+    motivo:
+      "portal da SEFAZ do Piauí, exibido como link em Configurações > Fiscal para a loja obter o credenciamento estadual. O produto não faz requests para este host; quem o abre é o navegador do usuário.",
+  },
+  "api.focusnfe.com.br": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "API de produção do provedor fiscal (Focus NFe): `lib/fiscal/focus/client.ts` envia e consulta NF-e/NFC-e neste host quando a loja está em ambiente de produção.",
+  },
+  "homologacao.focusnfe.com.br": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "API de homologação do provedor fiscal (Focus NFe): `lib/fiscal/focus/client.ts` usa este host quando a loja está em ambiente de testes, sem validade fiscal.",
+  },
+  "api.renavefacil.net": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "API do Renave Fácil (integração com o Renave/Senatran): `lib/renave/renave-facil/http.ts` envia e consulta veículos e baixa documentos neste host, com a credencial que a loja cadastra em Configurações.",
+  },
+  "apiplacas.com.br": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "consulta pública de placa: `app/api/v1/veiculos/consulta-placa/route.ts` preenche os dados do veículo (marca, modelo, ano) a partir da placa digitada no PDV e no estoque.",
+  },
+  "viacep.com.br": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "consulta pública de CEP: `lib/fiscal/ibge.ts` resolve o código IBGE do município a partir do CEP do cliente para preencher o endereço da nota fiscal.",
+  },
   "media.zernio.com": {
     categoria: "FORNECEDOR",
     motivo:
@@ -1411,6 +1455,10 @@ describe("catraca de host de terceiro no código que embarca", () => {
       // protocolo manda. Entrou aqui porque a régua nova do #914 passou a
       // enxergá-lo, e não porque o produto ganhou host novo.
       "s.whatsapp.net",
+      // Decisão escrita (módulo fiscal): portal estadual da SEFAZ-PI, aberto como
+      // link na tela de dados fiscais para a pessoa obter o credenciamento da loja.
+      // O código não fala com ele; quem abre é o navegador do usuário.
+      "sistemas.sefaz.pi.gov.br",
       // Decisão escrita (spec 24, auditoria de site): assinatura de construtor
       // (Google Sites) — nunca chamada, nunca exibida.
       "sites.google.com",

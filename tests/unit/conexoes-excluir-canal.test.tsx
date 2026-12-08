@@ -82,6 +82,7 @@ const IMPACTO_ARQUIVA: ChannelDeletionImpact = {
   outcome: "archive",
   history: { conversations: 12, messages: 340, agent_versions: 0, voice_calls: 0 },
   configuration: { ai_routers: 1, channel_knobs: 0, before_send_traces: 7 },
+  funnel_items: 4,
 };
 
 function wrap(ui: React.ReactNode) {
@@ -244,6 +245,45 @@ describe("diálogo de exclusão diz a verdade antes do clique", () => {
   });
 });
 
+describe("opções de exclusão (conversas e funil, independentes)", () => {
+  it("mostra a contagem do funil e envia só a opção marcada", async () => {
+    getMock.mockResolvedValue({ data: { deletion_impact: IMPACTO_ARQUIVA } });
+    deleteMock.mockResolvedValue({ data: { id: "canal-1", archived: true, impact: IMPACTO_ARQUIVA } });
+
+    render(wrap(<ConnectionsClient wahaConfigured />));
+    fireEvent.click(screen.getByRole("button", { name: "Excluir Vendas" }));
+
+    expect(await screen.findByText(/4 cards/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Excluir também do funil/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Excluir" }));
+
+    await waitFor(() =>
+      expect(deleteMock).toHaveBeenCalledWith("/api/v1/channel-sessions/canal-1", {
+        delete_conversations: false,
+        delete_from_funnel: true,
+      }),
+    );
+  });
+
+  it("marcando as duas, envia as duas", async () => {
+    getMock.mockResolvedValue({ data: { deletion_impact: IMPACTO_ARQUIVA } });
+    deleteMock.mockResolvedValue({ data: { id: "canal-1", archived: true, impact: IMPACTO_ARQUIVA } });
+
+    render(wrap(<ConnectionsClient wahaConfigured />));
+    fireEvent.click(screen.getByRole("button", { name: "Excluir Vendas" }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Excluir conversas/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Excluir também do funil/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Excluir" }));
+
+    await waitFor(() =>
+      expect(deleteMock).toHaveBeenCalledWith("/api/v1/channel-sessions/canal-1", {
+        delete_conversations: true,
+        delete_from_funnel: true,
+      }),
+    );
+  });
+});
+
 describe("frasesDoImpacto", () => {
   it("canal virgem: diz que não há nada ligado — é o único caso em que a linha some", () => {
     expect(
@@ -251,6 +291,7 @@ describe("frasesDoImpacto", () => {
         outcome: "delete",
         history: { conversations: 0, messages: 0, agent_versions: 0, voice_calls: 0 },
         configuration: { ai_routers: 0, channel_knobs: 0, before_send_traces: 0 },
+        funnel_items: 0,
       }),
     ).toEqual(["Este número não tem conversa, mensagem nem configuração ligada a ele."]);
   });
@@ -260,6 +301,7 @@ describe("frasesDoImpacto", () => {
       outcome: "archive",
       history: { conversations: 0, messages: 0, agent_versions: 2, voice_calls: 0 },
       configuration: { ai_routers: 0, channel_knobs: 0, before_send_traces: 0 },
+      funnel_items: 0,
     });
     expect(frases).toEqual(["Fica salvo, mas sem número — para de atender: 2 versões de agente."]);
   });
@@ -277,6 +319,7 @@ describe("frasesDoImpacto", () => {
       outcome: "archive",
       history: { conversations: 0, messages: 0, agent_versions: 0, voice_calls: 3 },
       configuration: { ai_routers: 0, channel_knobs: 0, before_send_traces: 0 },
+      funnel_items: 0,
     });
     expect(frases).toEqual(["Continua no inbox: 3 chamadas de voz."]);
   });
@@ -286,6 +329,7 @@ describe("frasesDoImpacto", () => {
       outcome: "archive",
       history: { conversations: 0, messages: 0, agent_versions: 0, voice_calls: 1 },
       configuration: { ai_routers: 0, channel_knobs: 0, before_send_traces: 0 },
+      funnel_items: 0,
     });
     expect(frases).toEqual(["Continua no inbox: 1 chamada de voz."]);
   });
@@ -295,6 +339,7 @@ describe("frasesDoImpacto", () => {
       outcome: "archive",
       history: { conversations: 0, messages: 0, agent_versions: 0, voice_calls: 0 },
       configuration: { ai_routers: 0, channel_knobs: 0, before_send_traces: 4 },
+      funnel_items: 0,
     });
     expect(frases).toEqual([
       "Este canal tem registros internos, por isso ele é arquivado em vez de apagado.",

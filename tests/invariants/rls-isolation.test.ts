@@ -656,6 +656,102 @@ beforeAll(() => {
             (organization_id, preview_run_id, conversation_id, contact_id, is_dry_run, status, messages_sent)
           values (v_org, 'rls-invariant-' || v_org::text, v_conv, v_contact, true, 'completed', 0);
         end if;
+
+        -- migrations 9049 e 9054: o módulo fiscal. A leitura é org-scoped sem
+        -- gate de papel (o \`agent\` semeado é controle positivo legítimo) e a
+        -- escrita é só do servidor (service_role). Vazar a linha entrega ao
+        -- vizinho o CNPJ, as regras tributárias, as notas (comprador, valor,
+        -- chassi) e o pacote do contador da outra loja. A config tem SELECT por
+        -- COLUNA, sem o token cifrado: a contagem usa só \`organization_id\`.
+        if not exists (select 1 from public.config_fiscal_loja where organization_id = v_org) then
+          insert into public.config_fiscal_loja (organization_id) values (v_org);
+        end if;
+        if not exists (select 1 from public.regras_fiscais where organization_id = v_org) then
+          insert into public.regras_fiscais (organization_id, operacao, cfop, natureza_operacao)
+          values (v_org, 'SAI_VENDA', '5102', 'RLS invariant');
+        end if;
+        if not exists (select 1 from public.documentos_fiscais where organization_id = v_org) then
+          insert into public.documentos_fiscais (organization_id, operacao, tipo)
+          values (v_org, 'SAI_VENDA', 'saida');
+        end if;
+        if not exists (select 1 from public.documento_fiscal_eventos where organization_id = v_org) then
+          insert into public.documento_fiscal_eventos (organization_id, documento_id, tipo)
+          select v_org, id, 'cce' from public.documentos_fiscais where organization_id = v_org limit 1;
+        end if;
+        if not exists (select 1 from public.renave_fila where organization_id = v_org) then
+          insert into public.renave_fila (organization_id, documento_id, operacao)
+          select v_org, id, operacao from public.documentos_fiscais where organization_id = v_org limit 1;
+        end if;
+        insert into public.fiscal_pacotes_mensais (organization_id, competencia, storage_path)
+        values (v_org, date '2026-11-01', v_org::text || '/pacotes/2026-11.zip')
+        on conflict (organization_id, competencia) do nothing;
+
+        -- migrations 9055 e 9058: a integração RENAVE. Mesmo desenho do fiscal:
+        -- leitura org-scoped sem gate de papel, escrita só do servidor. Vazar a
+        -- linha entrega ao vizinho a situação de cada carro no RENAVE, o CNPJ e
+        -- o fim da chave da integradora e o histórico de chamadas da outra loja.
+        -- A credencial tem SELECT por COLUNA, sem o ciphertext: a contagem usa
+        -- só \`organization_id\`. renave_veiculos precisa de um veículo da org.
+        if not exists (select 1 from public.renave_integracoes where organization_id = v_org) then
+          insert into public.renave_integracoes (organization_id) values (v_org);
+        end if;
+        if not exists (select 1 from public.renave_veiculos where organization_id = v_org) then
+          if not exists (select 1 from public.veiculos where organization_id = v_org and codigo = 'RLS-RENAVE') then
+            insert into public.veiculos (organization_id, codigo, modelo) values (v_org, 'RLS-RENAVE', 'RLS invariant');
+          end if;
+          insert into public.renave_veiculos (organization_id, veiculo_id)
+          select v_org, id from public.veiculos where organization_id = v_org and codigo = 'RLS-RENAVE';
+        end if;
+        if not exists (select 1 from public.renave_envios where organization_id = v_org) then
+          insert into public.renave_envios (organization_id, operacao, endpoint, metodo)
+          values (v_org, 'cliente', '/rls-invariant', 'POST');
+        end if;
+        if not exists (select 1 from public.renave_log where organization_id = v_org) then
+          insert into public.renave_log (organization_id, endpoint, metodo)
+          values (v_org, '/rls-invariant', 'GET');
+        end if;
+
+        -- migrations 9030-9060: o PDV de veículos (estoque, categorias,
+        -- negociação, reserva, cartões, recibos e documentos do cliente). A
+        -- LEITURA é org-scoped sem gate de papel além de \`agent\` (o vendedor
+        -- semeado precisa ver estoque e negociação), então ele é controle
+        -- positivo legítimo. A ESCRITA tem outro eixo (manager para estoque,
+        -- categorias e cartões; servidor para recibos e reservas) que NÃO é
+        -- medido aqui. \`veiculo_reparos\` fica fora: a leitura exige manager —
+        -- a prova dela é \`oficina-reparos-isolamento.test.ts\`. O veículo é o
+        -- \`RLS-RENAVE\` semeado acima.
+        if not exists (select 1 from public.veiculo_categorias where organization_id = v_org) then
+          insert into public.veiculo_categorias (organization_id, nome) values (v_org, 'RLS invariant');
+        end if;
+        if not exists (select 1 from public.negociacoes_de_veiculo where organization_id = v_org) then
+          insert into public.negociacoes_de_veiculo (organization_id, numero, tipo) values (v_org, 1, 'venda');
+        end if;
+        if not exists (select 1 from public.reservas_de_veiculo where organization_id = v_org) then
+          insert into public.reservas_de_veiculo (organization_id, veiculo_id, vendedor_user_id)
+          select v_org, v.id, uo.user_id
+            from public.veiculos v
+            join public.user_organizations uo on uo.organization_id = v_org
+           where v.organization_id = v_org and v.codigo = 'RLS-RENAVE'
+           limit 1;
+        end if;
+        if not exists (select 1 from public.credit_cards where organization_id = v_org) then
+          insert into public.credit_cards (organization_id, name, closing_day, due_day, account_id)
+          values (v_org, 'RLS invariant cartão', 5, 15, v_account);
+        end if;
+        insert into public.recibos_numeracao (organization_id, ultimo) values (v_org, 1)
+        on conflict (organization_id) do nothing;
+        if not exists (select 1 from public.recibos_de_pagamento where organization_id = v_org) then
+          insert into public.recibos_de_pagamento (organization_id, negociacao_id, lancamento_id, numero, valor_cents, recebido_em)
+          select v_org,
+                 (select id from public.negociacoes_de_veiculo where organization_id = v_org limit 1),
+                 (select id from public.financial_entries where organization_id = v_org limit 1),
+                 1, 5000, now();
+        end if;
+        if not exists (select 1 from public.contact_documents where organization_id = v_org) then
+          insert into public.contact_documents (organization_id, contact_id, kind, file_name, file_size, mime_type, storage_path)
+          values (v_org, v_contact, 'identidade', 'rls.pdf', 1, 'application/pdf',
+                  v_org::text || '/contacts/' || v_contact::text || '/rls.pdf');
+        end if;
       end loop;
     end
     $seed$;
@@ -867,6 +963,30 @@ export const TABLES = [
   // escrevendo — mesmo eixo separado de `catalog_products` e
   // `external_db_connections`.
   "crm_metas",
+  // migrations 9049 e 9054 — o módulo fiscal (NF-e). Leitura org-scoped sem
+  // gate de papel; escrita só do servidor. Semeadas acima, no fim do loop.
+  "config_fiscal_loja",
+  "regras_fiscais",
+  "documentos_fiscais",
+  "documento_fiscal_eventos",
+  "renave_fila",
+  "fiscal_pacotes_mensais",
+  // migrations 9055 e 9058 — a integração RENAVE. Mesmo desenho: leitura
+  // org-scoped sem gate de papel; escrita só do servidor.
+  "renave_integracoes",
+  "renave_veiculos",
+  "renave_envios",
+  "renave_log",
+  // migrations 9030-9060 — o PDV de veículos. Leitura org-scoped (agent);
+  // a escrita tem outro eixo, fora daqui. veiculo_reparos: prova própria.
+  "veiculos",
+  "veiculo_categorias",
+  "negociacoes_de_veiculo",
+  "reservas_de_veiculo",
+  "credit_cards",
+  "recibos_numeracao",
+  "recibos_de_pagamento",
+  "contact_documents",
   // ⚠️ `cobranca_assinaturas` (migration 0583) NÃO entra nesta lista, pelo mesmo
   // motivo de `webhook_lead_captures`: a leitura é só do `admin` e o usuário
   // semeado aqui é `agent`, então o controle positivo falharia por ACERTO. A

@@ -243,6 +243,8 @@ export function DashboardClient({
                   </p>
                 </div>
                 <select
+                  // Chrome do iOS injeta `__gcruniqueid` no select antes da hidratação.
+                  suppressHydrationWarning
                   aria-label={t("Período")}
                   value={periodo}
                   onChange={(e) => setPeriodo(Number(e.target.value) as Periodo)}

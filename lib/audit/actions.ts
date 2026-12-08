@@ -43,6 +43,8 @@ export const AUDIT_ACTIONS = [
   /** "Confiar neste dispositivo" marcado depois de um código provado. */
   "auth.mfa_device_trusted",
   "auth.mfa_trusted_devices_forgotten",
+  /** Uma sessão de outro aparelho encerrada em Segurança. */
+  "auth.session_revoked",
   "auth.recovery_code_used",
   "nuvemshop.connected",
   "nuvemshop.disconnected",
@@ -464,6 +466,7 @@ export const AUDIT_ACTIONS = [
   "auth.password_reset_request_failed",
   "auth.password_reset_completed",
   "auth.password_reset_failed",
+  "auth.email_change_requested",
   "tenant.created_by_signup",
   "tenant.created_by_recovery",
   "conversation.snoozed",
@@ -568,6 +571,9 @@ export const AUDIT_ACTIONS = [
   // verificação de URL que estava valendo até alguém colar o valor novo na Meta.
   "platform_meta_app.updated",
   "platform_meta_app.verify_token_rotated",
+  // Token de revenda da Focus NFe da INSTALAÇÃO (migration 9059): cadastra a
+  // empresa de toda loja na Focus. Sem organization_id; o valor nunca vai ao log.
+  "platform_fiscal_focus.updated",
   // A conexão da ORGANIZAÇÃO com a conta de anúncios (migration 0213).
   // Auditável porque o token gravado aqui escreve conversões na conta de
   // mídia do cliente: "quem apontou minhas vendas para este destino?" só tem
@@ -1411,6 +1417,26 @@ export const AUDIT_ACTIONS = [
   "ai.knowledge_source_updated",
   "ai.knowledge_source_archived",
   "ai.knowledge_source_reindexed",
+  // Módulo fiscal (NF-e). Nunca carregam certificado, senha nem token.
+  "fiscal.config_salva",
+  "fiscal.certificado_enviado",
+  "fiscal.regra_editada",
+  "fiscal.regras_revisadas",
+  "fiscal.nota_teste_emitida",
+  "fiscal.documento_atualizado",
+  "fiscal.documento_editado",
+  "fiscal.documento_emitido",
+  "fiscal.documento_cancelado",
+  "fiscal.carta_correcao",
+  "fiscal.numeracao_inutilizada",
+  "fiscal.pacote_mensal",
+  "fiscal.arquivo_guardado",
+  "fiscal.entrega_comprador",
+  // RENAVE via integradora (Renave Fácil). Nunca carregam a chave de API.
+  "renave.config_salva",
+  "renave.conexao_testada",
+  "renave.veiculo_enviado",
+  "renave.situacao_mudou",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */

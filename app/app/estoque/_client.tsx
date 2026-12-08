@@ -1,6 +1,8 @@
 "use client";
 import { EditorRegularizacao } from "@/components/pdv/dados-do-contrato";
 import { reservaAtiva } from "@/lib/veiculos/reservas";
+import { pendenteNoRenave, type RenaveDoVeiculo } from "@/lib/renave/situacao";
+import { BlocoRenave } from "./_renave";
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
@@ -16,6 +18,7 @@ import { apiClient } from "@/lib/api/client";
 import { precoParaCentavos } from "@/lib/schemas/produtos";
 import { centavosParaMascara, mascararMoeda } from "@/lib/money";
 import { CATEGORIAS_PADRAO, listaDeCategorias, mesmaCategoria, sugerirCategoria } from "@/lib/veiculos/categorias";
+import { normalizarPlaca, placaValida, type DadosDaPlaca } from "@/lib/veiculos/placa";
 import { interpretarModeloFipe, marcasDoCatalogo, modelosDaMarca } from "@/lib/veiculos/catalogo";
 import {
   formatarKm,
@@ -147,7 +150,9 @@ export function EstoqueClient({
   podeEditar,
   titulo,
   subtitulo,
+  renave,
 }: {
+  renave: { porVeiculo: Record<string, RenaveDoVeiculo>; urlPlataforma: string | null } | null;
   inicial: Veiculo[];
   urlsDasFotos: Record<string, string>;
   podeEditar: boolean;
@@ -161,7 +166,9 @@ export function EstoqueClient({
   const [editando, setEditando] = React.useState<Veiculo | "novo" | null>(null);
 
   const visiveis = inicial.filter((v) => {
-    if (status !== "todos" && (reservaAtiva(v.reserva) ? "reservado" : v.status) !== status) return false;
+    if (status === "pendencias_renave") {
+      if (!renave || !pendenteNoRenave(renave.porVeiculo[v.id], v.status)) return false;
+    } else if (status !== "todos" && (reservaAtiva(v.reserva) ? "reservado" : v.status) !== status) return false;
     const q = busca.trim().toLowerCase();
     return !q || `${v.codigo} ${tituloDoVeiculo(v)} ${v.cor ?? ""}`.toLowerCase().includes(q);
   });
@@ -217,6 +224,7 @@ export function EstoqueClient({
               {t(ROTULO_DO_STATUS[s])}
             </option>
           ))}
+          {renave ? <option value="pendencias_renave">{t("Pendências RENAVE")}</option> : null}
         </select>
         <span className="self-center text-sm text-muted-foreground">
           {visiveis.length} {t("veículo(s)")}
@@ -280,6 +288,14 @@ export function EstoqueClient({
                     {v.fotos.length} {t("foto(s)")}
                     {poucas ? ` — ${t("recomendado")}: ${MINIMO_RECOMENDADO_DE_FOTOS}+` : ""}
                   </div>
+                  {renave ? (
+                    <BlocoRenave
+                      veiculoId={v.id}
+                      statusDoVeiculo={v.status}
+                      renave={renave.porVeiculo[v.id]}
+                      urlPlataforma={renave.urlPlataforma}
+                    />
+                  ) : null}
                   {podeEditar ? (
                     <div className="mt-2 flex items-center gap-2 border-t border-border/50 pt-3">
                       <select
@@ -338,6 +354,7 @@ function FormularioDoVeiculo({
   const [condicao, setCondicao] = React.useState(veiculo?.condicao ?? "");
   const [regularizacao, setRegularizacao] = React.useState(veiculo?.regularizacao ?? []);
   const [ocupado, setOcupado] = React.useState(false);
+  const [consultandoPlaca, setConsultandoPlaca] = React.useState(false);
   const [excluindo, setExcluindo] = React.useState(false);
   const [fotos, setFotos] = React.useState<string[]>(veiculo?.fotos ?? []);
   const [temVideo, setTemVideo] = React.useState(Boolean(veiculo?.video));
@@ -345,6 +362,8 @@ function FormularioDoVeiculo({
   const videoRef = React.useRef<HTMLInputElement>(null);
 
   const marcas = React.useMemo(() => marcasDoCatalogo(), []);
+  const [listaModelosAberta, setListaModelosAberta] = React.useState(false);
+  const [destaqueModelo, setDestaqueModelo] = React.useState(-1);
   const sugestoes = React.useMemo(
     () => (r.marca ? modelosDaMarca(r.marca, r.modelo, 40) : []),
     [r.marca, r.modelo],
@@ -396,6 +415,31 @@ function FormularioDoVeiculo({
 
   // Ao escolher um modelo da lista (nome completo da tabela FIPE), separa e
   // preenche modelo, versão, motor, câmbio e combustível de uma vez.
+  async function aoDigitarPlaca(valor: string) {
+    const placa = normalizarPlaca(valor);
+    setR((atual) => ({ ...atual, placa }));
+    if (!placaValida(placa) || consultandoPlaca) return;
+    setConsultandoPlaca(true);
+    try {
+      const resp = await apiClient.get<{ data: DadosDaPlaca }>(`/api/v1/veiculos/consulta-placa?placa=${placa}`);
+      const d = resp.data;
+      // só preenche o que está vazio, nunca sobrescreve o que foi digitado
+      setR((atual) => ({
+        ...atual,
+        marca: atual.marca || d.marca || "",
+        modelo: atual.modelo || d.modelo || "",
+        ano_fabricacao: atual.ano_fabricacao || (d.ano_fabricacao ? String(d.ano_fabricacao) : ""),
+        ano_modelo: atual.ano_modelo || (d.ano_modelo ? String(d.ano_modelo) : ""),
+        cor: atual.cor || d.cor || "",
+      }));
+      toast.success(t("Dados da placa preenchidos"));
+    } catch (e) {
+      showApiError(e);
+    } finally {
+      setConsultandoPlaca(false);
+    }
+  }
+
   function aoDigitarModelo(valor: string) {
     if (r.marca && sugestoes.includes(valor)) {
       const m = interpretarModeloFipe(valor);
@@ -545,20 +589,72 @@ function FormularioDoVeiculo({
             </div>
           ) : null}
           {campo("marca", t("Marca"), undefined, "lista-marcas")}
-          {campo(
-            "modelo",
-            r.marca ? t("Modelo (digite para buscar)") : t("Modelo (escolha a marca antes)"),
-            undefined,
-            "lista-modelos",
-            aoDigitarModelo,
-          )}
+          {/* Lista própria: o <datalist> nativo não reabre quando as opções mudam a cada tecla. */}
+          <div className="relative text-sm">
+            <label htmlFor="campo-modelo">
+              {r.marca ? t("Modelo (digite para buscar)") : t("Modelo (escolha a marca antes)")}
+            </label>
+            <input
+              id="campo-modelo"
+              role="combobox"
+              aria-expanded={listaModelosAberta}
+              aria-controls="lista-modelos"
+              aria-autocomplete="list"
+              value={r.modelo}
+              onChange={(e) => {
+                aoDigitarModelo(e.target.value);
+                setListaModelosAberta(true);
+                setDestaqueModelo(-1);
+              }}
+              onFocus={() => setListaModelosAberta(true)}
+              onBlur={() => setListaModelosAberta(false)}
+              onKeyDown={(e) => {
+                if (!listaModelosAberta || sugestoes.length === 0) return;
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                  e.preventDefault();
+                  const passo = e.key === "ArrowDown" ? 1 : -1;
+                  const n = sugestoes.length;
+                  setDestaqueModelo((i) => (i < 0 ? (passo > 0 ? 0 : n - 1) : (i + passo + n) % n));
+                } else if (e.key === "Enter" && sugestoes[destaqueModelo] !== undefined) {
+                  e.preventDefault();
+                  aoDigitarModelo(sugestoes[destaqueModelo]!);
+                  setListaModelosAberta(false);
+                } else if (e.key === "Escape") {
+                  e.stopPropagation();
+                  setListaModelosAberta(false);
+                }
+              }}
+              autoComplete="off"
+              className="mt-1 h-9 w-full rounded-md border bg-background px-3"
+              data-testid="campo-modelo"
+            />
+            {listaModelosAberta && r.modelo.trim() && sugestoes.length > 0 ? (
+              <ul
+                id="lista-modelos"
+                role="listbox"
+                className="absolute z-50 mt-1 max-h-60 w-full overflow-y-auto rounded-md border bg-popover p-1 shadow-md"
+              >
+                {sugestoes.map((m, i) => (
+                  <li
+                    key={m}
+                    role="option"
+                    aria-selected={i === destaqueModelo}
+                    // mousedown, não click: o blur do input fecharia a lista antes do click.
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      aoDigitarModelo(m);
+                      setListaModelosAberta(false);
+                    }}
+                    className={`cursor-pointer rounded-md px-2 py-1.5 ${i === destaqueModelo ? "bg-accent" : "hover:bg-accent"}`}
+                  >
+                    {m}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
           <datalist id="lista-marcas">
             {marcas.map((m) => (
-              <option key={m} value={m} />
-            ))}
-          </datalist>
-          <datalist id="lista-modelos">
-            {sugestoes.map((m) => (
               <option key={m} value={m} />
             ))}
           </datalist>
@@ -628,7 +724,7 @@ function FormularioDoVeiculo({
           {campo("cambio", t("Câmbio (ex.: automático)"))}
           {campo("combustivel", t("Combustível"))}
           {campo("cor", t("Cor"))}
-          {campo("placa", t("Placa completa"))}
+          {campo("placa", t("Placa completa"), undefined, undefined, aoDigitarPlaca)}
           {campo("chassi", t("Chassi"))}
           {campo("renavam", t("Renavam"))}
           {campo("placa_final", t("Final da placa"))}

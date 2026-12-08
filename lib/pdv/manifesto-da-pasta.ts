@@ -12,8 +12,9 @@
  *  - a pasta só é completa quando todo documento aplicável está pronto e nenhuma
  *    condição ficou sem registro.
  *
- * Hoje só o contrato de venda tem gerador. Cada etapa seguinte troca o
- * `nao_implementado` do seu documento pela avaliação real.
+ * Documentos com gerador saem com a avaliação real; os demais seguem como
+ * `nao_implementado`. Recibo e quitação nascem dos recebimentos (rota /recibos),
+ * por isso aqui só aguardam o evento.
  */
 import type { PendenciaDoDocumento, RetratoDaOperacao } from "./retrato-da-operacao";
 
@@ -34,13 +35,13 @@ export type DocumentoDaPasta = (typeof DOCUMENTOS_DA_PASTA)[number];
 
 export const TITULO_DO_DOCUMENTO: Record<DocumentoDaPasta, string> = {
   contrato: "Contrato de compra e venda",
-  laudo_vistoria: "Laudo de vistoria (Anexo I)",
-  termo_entrega: "Termo de entrega (Anexo II)",
-  termo_recebimento: "Termo de recebimento (Anexo III)",
+  laudo_vistoria: "Laudo de vistoria",
+  termo_entrega: "Termo de entrega",
+  termo_recebimento: "Termo de recebimento",
   recibo_quitacao: "Recibo e termo de quitação",
   nota_promissoria: "Nota promissória",
-  procuracao_condutor: "Procuração de condutor (Anexo IV)",
-  procuracao_transferencia_entrada: "Procuração de transferência do veículo recebido (Anexo V)",
+  procuracao_condutor: "Indicação de condutor",
+  procuracao_transferencia_entrada: "Procuração de transferência do veículo recebido",
   procuracao_transferencia_comprador: "Procuração para transferência em nome do comprador",
   declaracao_residencia: "Declaração de residência",
   garantia_contratual: "Garantia contratual",
@@ -85,6 +86,66 @@ function item(
   };
 }
 
+const NO_CONTRATO = "Gerado como anexo do contrato, impresso após as assinaturas.";
+/** Anexo que o PDF do contrato de venda já imprime (ver anexosDaVenda). */
+function anexo(documento: DocumentoDaPasta): ItemDaPasta {
+  return {
+    documento,
+    titulo: TITULO_DO_DOCUMENTO[documento],
+    aplicacao: "aplica",
+    situacao: "pronto",
+    motivo: NO_CONTRATO,
+    pendencias: [],
+  };
+}
+
+/** Sai no contrato; o que falta é preenchido no ato da entrega (não faz a minuta). */
+function termoDeEntrega(r: RetratoDaOperacao): ItemDaPasta {
+  const faltam = r.termo_entrega ?? [];
+  if (!faltam.length) return anexo("termo_entrega");
+  return {
+    ...anexo("termo_entrega"),
+    situacao: "aguarda_evento",
+    motivo: `${NO_CONTRATO} Complete no ato da entrega.`,
+    pendencias: faltam,
+  };
+}
+
+/** Como o termo de entrega: o que falta é preenchido no ato do recebimento. */
+function termoDeRecebimento(r: RetratoDaOperacao): ItemDaPasta {
+  const faltam = r.termo_recebimento ?? [];
+  if (!faltam.length) return anexo("termo_recebimento");
+  return {
+    ...anexo("termo_recebimento"),
+    situacao: "aguarda_evento",
+    motivo: `${NO_CONTRATO} Complete no ato do recebimento.`,
+    pendencias: faltam,
+  };
+}
+
+/** Uma nota por parcela de promissória ou crediário; boleto e cheque já são o título. */
+function notaPromissoria(r: RetratoDaOperacao, parcelasALoja: boolean): ItemDaPasta {
+  const faltam = r.nota_promissoria;
+  if (!faltam)
+    return item(
+      "nota_promissoria",
+      "nao_aplica",
+      parcelasALoja
+        ? "Parcelas em boleto ou cheque: o próprio título cobre a parcela."
+        : "Sem pagamento futuro à própria loja.",
+    );
+  return {
+    documento: "nota_promissoria",
+    titulo: TITULO_DO_DOCUMENTO.nota_promissoria,
+    aplicacao: "aplica",
+    situacao: faltam.length ? "faltam_dados" : "pronto",
+    motivo: faltam.length
+      ? "Complete os dados: título de crédito não sai com campo em branco."
+      : "Uma nota por parcela paga direto à loja.",
+    pendencias: faltam,
+  };
+}
+
 function contrato(r: RetratoDaOperacao): ItemDaPasta {
   const base = {
     documento: "contrato" as const,
@@ -115,46 +176,30 @@ export function manifestoDaPasta(r: RetratoDaOperacao): ManifestoDaPasta {
   const b = r.blocos;
   const itens: ItemDaPasta[] = [
     contrato(r),
-    item(
-      "laudo_vistoria",
-      venda ? "aplica" : "nao_aplica",
-      venda
-        ? "Toda venda tem vistoria de saída."
-        : "Entrada por compra usa vistoria de entrada própria.",
-    ),
-    item(
-      "termo_entrega",
-      venda ? "aplica" : "nao_aplica",
-      venda ? "Registra a entrega real do veículo vendido." : "Compra pela loja não tem entrega.",
-    ),
-    item(
-      "termo_recebimento",
-      b.troca || !venda ? "aplica" : "nao_aplica",
-      b.troca || !venda
-        ? "A loja recebe um veículo nesta operação."
-        : "Venda sem troca: a loja não recebe veículo.",
-    ),
-    item(
-      "recibo_quitacao",
-      r.valores.pagamentos_previstos_cents > 0 ? "aplica" : "nao_aplica",
-      r.valores.pagamentos_previstos_cents > 0
-        ? "Cada recebimento confirmado gera um recibo."
-        : "Sem pagamentos na operação.",
-    ),
-    item(
-      "nota_promissoria",
-      venda && b.parcelas_a_loja ? "aplica" : "nao_aplica",
-      venda && b.parcelas_a_loja
-        ? "Há pagamento futuro à loja."
-        : "Sem pagamento futuro à própria loja.",
-    ),
-    item(
-      "procuracao_condutor",
-      venda ? "condicao_nao_registrada" : "nao_aplica",
-      venda
-        ? `Depende de o veículo estar registrado em nome da loja. ${CONDICAO}`
-        : "Não se aplica à compra pela loja.",
-    ),
+    venda
+      ? anexo("laudo_vistoria")
+      : item("laudo_vistoria", "nao_aplica", "Entrada por compra usa vistoria de entrada própria."),
+    venda ? termoDeEntrega(r) : item("termo_entrega", "nao_aplica", "Compra pela loja não tem entrega."),
+    venda && b.troca
+      ? termoDeRecebimento(r)
+      : item(
+          "termo_recebimento",
+          b.troca || !venda ? "aplica" : "nao_aplica",
+          b.troca || !venda
+            ? "A loja recebe um veículo nesta operação."
+            : "Venda sem troca: a loja não recebe veículo.",
+        ),
+    r.valores.pagamentos_previstos_cents > 0
+      ? {
+          ...anexo("recibo_quitacao"),
+          situacao: "aguarda_evento",
+          motivo: "Recibo emitido a cada recebimento confirmado; termo de quitação quando o saldo zerar.",
+        }
+      : item("recibo_quitacao", "nao_aplica", "Sem pagamentos na operação."),
+    notaPromissoria(r, venda && b.parcelas_a_loja),
+    venda
+      ? anexo("procuracao_condutor")
+      : item("procuracao_condutor", "nao_aplica", "Não se aplica à compra pela loja."),
     item(
       "procuracao_transferencia_entrada",
       b.troca || !venda ? "condicao_nao_registrada" : "nao_aplica",

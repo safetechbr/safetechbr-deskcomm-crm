@@ -1,7 +1,7 @@
 # CRM Automações — Fluxos visuais
 
 **Slug:** `crm-automacao-fluxos`
-**Status:** Draft (aguardando aprovação)
+**Status:** Approved. P1 entregue (designer atual). P2 replanejado em 2026-12-02: ver `design.md` (D1–D3 APROVADAS em 2026-12-02) e `tasks.md` (R1–R7).
 **Data:** 2026-08-22
 **Base escrita (CONFIRMADO):** `docs/superpowers/specs/2026-07-17-webhooks-design.md` (v1 aprovada e implementada), `lib/automation/engine.ts`, `app/app/webhooks/_components/RuleEditor.tsx`, follow-up em `docs/superpowers/specs/2026-07-21-followup-system-design.md`
 

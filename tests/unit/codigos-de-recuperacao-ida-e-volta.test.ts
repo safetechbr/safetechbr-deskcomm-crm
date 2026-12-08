@@ -104,7 +104,19 @@ vi.mock("@/lib/supabase/admin", () => ({
     from: (t: string) => cliente.from(t),
     auth: {
       admin: {
-        listUsers: async () => ({ data: { users: [{ id: "eu", email: "eu@exemplo.com" }] }, error: null }),
+        // A conta fica na página 2: a busca precisa passar da primeira página
+        // de 200 contas, onde antes parava.
+        listUsers: async ({ page }: { page: number }) => ({
+          data: {
+            users:
+              page === 1
+                ? Array.from({ length: 200 }, (_, i) => ({ id: `outra-${i}`, email: `outra${i}@exemplo.com` }))
+                : page === 2
+                  ? [{ id: "eu", email: "eu@exemplo.com" }]
+                  : [],
+          },
+          error: null,
+        }),
         mfa: { listFactors: async () => ({ data: { factors: [] }, error: null }), deleteFactor: async () => ({ error: null }) },
       },
     },

@@ -985,7 +985,7 @@ export const NAV_CATALOG = [
   {
     href: "/app/financeiro/relatorios",
     label: "Relatórios",
-    description: "Relatórios financeiros do período. Em breve.",
+    description: "Receitas e despesas do mês por categoria, realizado e previsto, com exportação.",
     icon: "ChartBar",
     group: "financeiro",
     sidebar: true,
@@ -1256,6 +1256,36 @@ export const NAV_CATALOG = [
     // SEM `sidebar`: fica só no hub. Trocar a marca é tarefa de uma vez, e
     // agrupar o menu já o fez crescer — duas telas a mais estouraram a dobra em
     // 900px, medido pelo e2e `navegacao.spec.ts`.
+  },
+  {
+    href: "/app/fiscal",
+    label: "Notas fiscais emitidas",
+    description: "Veja, emita, cancele e baixe as notas fiscais da loja.",
+    icon: "Receipt",
+    group: "organizacao",
+    section: "Sua empresa",
+    minRole: "agent",
+    // SEM `sidebar`: só no hub, pelo mesmo motivo de Notas Fiscais (o menu já estoura a dobra).
+  },
+  {
+    href: "/app/settings/fiscal",
+    label: "Notas Fiscais",
+    description: "Ative a emissão de NF-e da loja: certificado, regras fiscais e nota de teste.",
+    icon: "Receipt",
+    group: "organizacao",
+    section: "Sua empresa",
+    minRole: "manager",
+    // SEM `sidebar`: só no hub, pelo mesmo motivo de Marca (o menu já estoura a dobra).
+  },
+  {
+    href: "/app/settings/renave",
+    label: "RENAVE",
+    description: "Ligue a Renave Fácil para registrar entrada e saída dos carros no RENAVE.",
+    icon: "ShieldCheck",
+    group: "organizacao",
+    section: "Sua empresa",
+    minRole: "manager",
+    // SEM `sidebar`: só no hub, como Notas Fiscais.
   },
   {
     href: "/app/settings/billing",

@@ -67120,6 +67120,1079 @@ $$;
 revoke execute on function public.fn_excluir_negociacao_de_veiculo(uuid, text) from public, anon;
 grant execute on function public.fn_excluir_negociacao_de_veiculo(uuid, text) to authenticated, service_role;
 
+-- ---- previsto x recebido no PDV (migration 9045) ----
+-- manifest: PDV deixa de lançar como recebido o que só está previsto: financiamento/consórcio viram 1 a receber do banco; cartão de crédito, boleto, cheque e promissória viram parcelas pendentes; pix/dinheiro/transferência/débito/quitação seguem pagos na hora. Só vendas concluídas daqui em diante.
+-- Antes: todo pagamento que não era crediário entrava `paid` com `now()`, então o
+-- caixa mostrava como recebido um financiamento que o banco ainda não liberou ou
+-- um boleto de 6 parcelas. Baixa das pendentes: botão "Marcar como pago" nas
+-- Movimentações (PATCH /api/v1/financeiro/lancamentos/[id] {pay:true}).
+-- O ramo do crediário não mudou.
+create or replace function public.fn_pdv_gerar_crediario() returns trigger language plpgsql security definer set search_path=public as $$
+declare p jsonb; qtd int; total bigint; base bigint; conta uuid; venc date; i int; passo int; dir text; forma text;
+begin
+ if new.status <> 'concluida' or old.status = 'concluida' then return new; end if;
+ dir := case when new.tipo='compra' then 'out' else 'in' end;
+ for p in select value from jsonb_array_elements(new.pagamentos) loop
+  forma := p->>'forma';
+  if forma <> 'crediario' then
+   total := coalesce((p->>'valor_cents')::bigint, 0);
+   if total > 0 and nullif(p->>'conta_id','') is not null then
+    conta:=(p->>'conta_id')::uuid;
+    if not exists(select 1 from financial_accounts where id=conta and organization_id=new.organization_id and is_active and currency=new.moeda) then raise exception 'Conta financeira inválida.'; end if;
+    if forma in ('financiamento','consorcio') then
+     -- O cliente paga as parcelas ao banco; a loja recebe o valor cheio de uma vez.
+     insert into financial_entries(organization_id,account_id,direction,amount_cents,currency,description,entry_date,due_date,status,origin,negociacao_id,veiculo_id,forma_pagamento,created_by_user_id)
+     values(new.organization_id,conta,dir,total,new.moeda,'Pagamento da negociação #'||new.numero,current_date,coalesce(nullif(p->>'data_pagamento','')::date,current_date),'pending','negociacao',new.id,new.veiculo_id,forma,auth.uid());
+    elsif forma in ('cartao_credito','boleto','cheque','promissoria') then
+     qtd := least(greatest(coalesce(nullif(p->>'parcelas','')::int,1),1),120);
+     if total < qtd then qtd := 1; end if;
+     venc := coalesce(nullif(p->>'primeiro_vencimento','')::date, nullif(p->>'data_pagamento','')::date,
+                      current_date + case when forma='cartao_credito' then 30 else 0 end);
+     passo := nullif(p->>'intervalo_dias','')::int;
+     base := total / qtd;
+     for i in 1..qtd loop
+      insert into financial_entries(organization_id,account_id,direction,amount_cents,currency,description,entry_date,due_date,status,origin,negociacao_id,veiculo_id,parcela_numero,parcela_total,forma_pagamento,created_by_user_id)
+      values(new.organization_id,conta,dir,base + case when i <= total % qtd then 1 else 0 end,new.moeda,'Pagamento da negociação #'||new.numero,current_date,
+             case when passo > 0 then venc + passo*(i-1) else (venc + make_interval(months=>i-1))::date end,
+             'pending','negociacao',new.id,new.veiculo_id,case when qtd>1 then i end,case when qtd>1 then qtd end,forma,auth.uid());
+     end loop;
+    else
+     insert into financial_entries(organization_id,account_id,direction,amount_cents,currency,description,entry_date,status,paid_at,origin,negociacao_id,veiculo_id,forma_pagamento,created_by_user_id)
+     values(new.organization_id,conta,dir,total,new.moeda,'Pagamento da negociação #'||new.numero,current_date,'paid',now(),'negociacao',new.id,new.veiculo_id,forma,auth.uid());
+    end if;
+   end if;
+   continue;
+  end if;
+  if new.tipo <> 'venda' then raise exception 'Crediário só pode ser usado em venda.'; end if;
+  qtd := (p->>'parcelas')::int; conta := (p->>'conta_id')::uuid; venc := (p->>'primeiro_vencimento')::date;
+  total := round((p->>'valor_cents')::numeric * (1 + coalesce((p->>'juros_bps')::numeric,0)/10000));
+  if qtd is null or qtd not between 1 and 120 or venc is null or total < qtd or coalesce((p->>'juros_bps')::int,0) not between 0 and 10000 then raise exception 'Configuração inválida do crediário.'; end if;
+  if not exists(select 1 from financial_accounts where id=conta and organization_id=new.organization_id and is_active and currency=new.moeda) then raise exception 'Selecione uma conta ativa da empresa na moeda da venda.'; end if;
+  base := total / qtd;
+  for i in 1..qtd loop
+   insert into financial_entries(organization_id,account_id,direction,amount_cents,currency,description,entry_date,due_date,status,origin,negociacao_id,veiculo_id,parcela_numero,parcela_total,forma_pagamento,created_by_user_id)
+   values(new.organization_id,conta,'in',base + case when i <= total % qtd then 1 else 0 end,new.moeda,'Crediário da venda #'||new.numero,current_date,(venc + make_interval(months=>i-1))::date,'pending','negociacao',new.id,new.veiculo_id,i,qtd,'crediario',auth.uid());
+  end loop;
+ end loop;
+ return new;
+end $$;
+revoke all on function public.fn_pdv_gerar_crediario() from public,anon,authenticated;
+
+-- ---- sessões ativas (migration 9046) ----
+-- manifest: Segurança lista as sessões ativas da própria pessoa (aparelho, IP, última atividade, qual é a atual) e encerra uma por vez; a sessão atual não se encerra por aqui (para isso existe "Sair").
+-- `auth.sessions` não é exposta pelo PostgREST, então as duas são `security definer`
+-- e o filtro é SEMPRE `user_id = auth.uid()` no corpo — nunca um argumento.
+-- Encerrar = apagar a linha de `auth.sessions`; os refresh tokens caem junto
+-- (FK cascade do Auth). Limite declarado: o access token já emitido segue válido
+-- até expirar (1 h por padrão); o aparelho só cai na próxima renovação.
+create or replace function public.fn_minhas_sessoes()
+returns table (id uuid, user_agent text, ip text, criada_em timestamptz, ultima_atividade timestamptz, atual boolean)
+language sql stable security definer set search_path = '' as $f$
+ select s.id, s.user_agent, host(s.ip), s.created_at,
+  coalesce(s.refreshed_at::timestamptz, s.updated_at, s.created_at),
+  s.id = nullif(auth.jwt()->>'session_id','')::uuid
+ from auth.sessions s
+ where s.user_id = auth.uid() and (s.not_after is null or s.not_after > now())
+ order by 5 desc nulls last;
+$f$;
+revoke all on function public.fn_minhas_sessoes() from public, anon;
+grant execute on function public.fn_minhas_sessoes() to authenticated;
+
+create or replace function public.fn_encerrar_minha_sessao(p_sessao uuid)
+returns boolean language plpgsql security definer set search_path = '' as $f$
+begin
+ if auth.uid() is null then raise exception 'nao_autenticado' using errcode = '42501'; end if;
+ if p_sessao = nullif(auth.jwt()->>'session_id','')::uuid then
+  raise exception 'sessao_atual' using errcode = '22023';
+ end if;
+ delete from auth.sessions where id = p_sessao and user_id = auth.uid();
+ return found;
+end $f$;
+revoke all on function public.fn_encerrar_minha_sessao(uuid) from public, anon;
+grant execute on function public.fn_encerrar_minha_sessao(uuid) to authenticated;
+
+-- ---- foto do perfil (migration 9047) ----
+-- manifest: Perfil ganha upload de foto: bucket PRIVADO `user-avatars` (512 KB, png/jpeg), escrito e lido só pelo service role na rota `/api/v1/me/avatar`.
+-- Privado, e não público como `brand-logos`: a foto é de rosto (dado pessoal) e
+-- só aparece para quem tem sessão; a rota serve a própria foto de quem pede.
+-- Caminho `<user_id>/<uuid v4>.<png|jpg>`, gerado no servidor. ZERO policy em
+-- `storage.objects` para este bucket: nada passa pelo PostgREST/Storage direto.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('user-avatars', 'user-avatars', false, 524288, array['image/png', 'image/jpeg'])
+on conflict (id) do update
+  set public             = excluded.public,
+      file_size_limit    = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
+
+-- ---- módulo fiscal: config, regras, documentos e eventos (migration 9049) ----
+-- ============================================================================
+-- 9049 — MÓDULO FISCAL
+--
+-- Decisões:
+--  * Sem SEFAZ direto: provedor externo (Focus NFe) atrás de `FiscalProvider`.
+--  * O .pfx e a senha NUNCA vão ao banco: passam pela memória da requisição até
+--    o provedor. Guardamos só o token do provedor (AES-256-GCM) e a validade.
+--  * Escrita só via service role: as rotas validam papel e filtram por
+--    organization_id vindo da sessão. O token cifrado não é legível pelo
+--    `authenticated` (privilégio por coluna).
+--  * Vocabulários abertos sem CHECK (ambiente, status, operação...); a
+--    aplicação valida. Só limites numéricos ficam no banco.
+--  * IBS/CBS (cst_ibscbs, cclasstrib) já existem e podem ficar vazios: Simples
+--    passa a precisar deles a partir de jan/2027.
+-- ============================================================================
+
+-- ---------------------------------------------------------------------------
+-- config_fiscal_loja
+-- ---------------------------------------------------------------------------
+create table if not exists public.config_fiscal_loja (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+
+  cnpj text,
+  razao_social text,
+  nome_fantasia text,
+  inscricao_estadual text,
+  inscricao_municipal text,
+  -- 1=Simples, 2=Simples excesso de sublimite, 3=Normal, 4=MEI
+  crt int,
+  cnae text,
+  -- Endereço do emitente (obrigatório na NF-e e no cadastro no provedor).
+  logradouro text,
+  numero text,
+  complemento text,
+  bairro text,
+  municipio text,
+  uf text not null default 'PI',
+  cep text,
+  telefone text,
+
+  ambiente text not null default 'homologacao',
+  serie_nfe int not null default 1,
+  proximo_numero_nfe bigint not null default 1,
+
+  provider text not null default 'focus',
+  provider_empresa_id text,
+  -- AES-256-GCM (lib/crypto/aes_gcm.ts): texto cifrado, iv e tag.
+  provider_token_cifrado bytea,
+  provider_token_iv bytea,
+  provider_token_tag bytea,
+  -- Segredo do webhook (aleatório, por loja) para validar o chamador.
+  webhook_segredo text,
+
+  certificado_validade date,
+  certificado_enviado_em timestamptz,
+  email_contador text,
+  credenciado_sefaz boolean not null default false,
+  regras_revisadas_em timestamptz,
+  nota_teste_ok_em timestamptz,
+  ativo boolean not null default false,
+
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+
+  constraint config_fiscal_serie_valida check (serie_nfe between 0 and 999),
+  constraint config_fiscal_numero_valido check (proximo_numero_nfe >= 1),
+  constraint config_fiscal_crt_valido check (crt is null or crt between 1 and 4),
+  constraint config_fiscal_cnpj_14 check (cnpj is null or cnpj ~ '^[0-9]{14}$')
+);
+
+create unique index if not exists config_fiscal_loja_org_cnpj_key
+  on public.config_fiscal_loja (organization_id, cnpj)
+  where cnpj is not null;
+create index if not exists config_fiscal_loja_org_idx
+  on public.config_fiscal_loja (organization_id);
+
+-- ---------------------------------------------------------------------------
+-- regras_fiscais
+-- ---------------------------------------------------------------------------
+create table if not exists public.regras_fiscais (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+
+  -- ENT_COMPRA_PF | ENT_TROCA | SAI_VENDA | ...
+  operacao text not null,
+  -- interna | interestadual
+  destino text not null default 'interna',
+  -- PF | PJ_contrib | PJ_nao_contrib
+  tipo_pessoa text not null default 'PF',
+  presencial boolean not null default true,
+
+  cfop text not null,
+  natureza_operacao text not null,
+  -- CSOSN (Simples) ou CST (Normal), conforme o CRT da loja.
+  csosn_ou_cst text,
+  aliq_icms numeric(7,4),
+  reducao_bc_pct numeric(7,4),
+  cst_ibscbs text,
+  cclasstrib text,
+  texto_inf_adic text,
+
+  validado_contador boolean not null default false,
+  ativo boolean not null default true,
+
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+
+  constraint regras_fiscais_cfop_4 check (cfop ~ '^[0-9]{4}$'),
+  constraint regras_fiscais_aliq_faixa check (aliq_icms is null or (aliq_icms >= 0 and aliq_icms <= 100)),
+  constraint regras_fiscais_reducao_faixa check (reducao_bc_pct is null or (reducao_bc_pct >= 0 and reducao_bc_pct <= 100))
+);
+
+create unique index if not exists regras_fiscais_org_chave_key
+  on public.regras_fiscais (organization_id, operacao, destino, tipo_pessoa, presencial);
+
+-- ---------------------------------------------------------------------------
+-- documentos_fiscais
+-- ---------------------------------------------------------------------------
+create table if not exists public.documentos_fiscais (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+
+  -- 55 | 65 | NFSE (hoje só 55)
+  modelo text not null default '55',
+  operacao text not null,
+  -- entrada | saida
+  tipo text not null,
+  -- normal | complementar | ajuste | devolucao | credito | debito
+  finalidade text not null default 'normal',
+  -- rascunho | processando | autorizada | rejeitada | denegada | cancelada | inutilizada
+  status text not null default 'rascunho',
+
+  numero bigint,
+  serie int,
+  chave text,
+  protocolo text,
+  -- Referência enviada ao provedor; única por documento.
+  ref_provider text,
+  ambiente text not null default 'homologacao',
+  data_emissao timestamptz,
+  valor_total_cents bigint not null default 0,
+  cfop text,
+
+  veiculo_id uuid references public.veiculos(id) on delete set null,
+  negociacao_id uuid references public.negociacoes_de_veiculo(id) on delete set null,
+  contrato_id uuid,
+  pessoa_id uuid references public.contacts(id) on delete set null,
+  doc_referenciado_id uuid references public.documentos_fiscais(id) on delete set null,
+
+  -- Rascunho montado pelo sistema (editável até emitir) e o que foi enviado.
+  rascunho jsonb not null default '{}'::jsonb,
+  json_enviado jsonb,
+  retorno_provider jsonb,
+  motivo_rejeicao text,
+  xml_url text,
+  pdf_url text,
+
+  renave_enviado_em timestamptz,
+  renave_status text,
+
+  created_by uuid,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+
+  constraint documentos_fiscais_valor_nao_negativo check (valor_total_cents >= 0),
+  constraint documentos_fiscais_chave_44 check (chave is null or chave ~ '^[0-9]{44}$')
+);
+
+create unique index if not exists documentos_fiscais_ref_provider_key
+  on public.documentos_fiscais (ref_provider)
+  where ref_provider is not null;
+-- Número é único por emitente/série/ambiente; só vale para notas já numeradas.
+create unique index if not exists documentos_fiscais_org_numero_key
+  on public.documentos_fiscais (organization_id, modelo, serie, ambiente, numero)
+  where numero is not null;
+create index if not exists documentos_fiscais_org_status_idx
+  on public.documentos_fiscais (organization_id, status, created_at desc);
+create index if not exists documentos_fiscais_veiculo_idx
+  on public.documentos_fiscais (veiculo_id) where veiculo_id is not null;
+
+-- ---------------------------------------------------------------------------
+-- documento_fiscal_eventos
+-- ---------------------------------------------------------------------------
+create table if not exists public.documento_fiscal_eventos (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  documento_id uuid references public.documentos_fiscais(id) on delete cascade,
+
+  -- cancelamento | cce | inutilizacao
+  tipo text not null,
+  sequencia int not null default 1,
+  texto text,
+  protocolo text,
+  status text not null default 'pendente',
+  -- Inutilização não tem documento: guarda a faixa aqui.
+  serie int,
+  numero_inicial bigint,
+  numero_final bigint,
+  retorno_provider jsonb,
+  data timestamptz not null default now(),
+  created_by uuid,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists documento_fiscal_eventos_doc_idx
+  on public.documento_fiscal_eventos (documento_id, tipo, sequencia);
+create index if not exists documento_fiscal_eventos_org_idx
+  on public.documento_fiscal_eventos (organization_id, data desc);
+
+-- ---------------------------------------------------------------------------
+-- RLS: leitura para a organização; escrita só service role.
+-- ---------------------------------------------------------------------------
+do $$
+declare t text;
+begin
+  foreach t in array array['config_fiscal_loja','regras_fiscais','documentos_fiscais','documento_fiscal_eventos']
+  loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('drop policy if exists %I on public.%I', t || '_select', t);
+    execute format(
+      'create policy %I on public.%I for select using ((organization_id in (select public.fn_user_org_ids())) or (select public.fn_is_platform_admin()))',
+      t || '_select', t);
+    execute format('revoke all on public.%I from anon', t);
+    execute format('revoke all on public.%I from authenticated', t);
+    execute format('grant all on public.%I to service_role', t);
+  end loop;
+end $$;
+
+grant select on public.regras_fiscais to authenticated;
+grant select on public.documentos_fiscais to authenticated;
+grant select on public.documento_fiscal_eventos to authenticated;
+-- Config: tudo, exceto token cifrado, iv, tag e segredo do webhook.
+grant select (
+  id, organization_id, cnpj, razao_social, nome_fantasia, inscricao_estadual,
+  inscricao_municipal, crt, cnae, logradouro, numero, complemento, bairro,
+  municipio, uf, cep, telefone, ambiente, serie_nfe, proximo_numero_nfe,
+  provider, provider_empresa_id, certificado_validade, certificado_enviado_em,
+  email_contador, credenciado_sefaz, regras_revisadas_em, nota_teste_ok_em,
+  ativo, created_at, updated_at
+) on public.config_fiscal_loja to authenticated;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['config_fiscal_loja','regras_fiscais','documentos_fiscais']
+  loop
+    execute format('drop trigger if exists %I on public.%I', 'trg_' || t || '_updated_at', t);
+    execute format(
+      'create trigger %I before update on public.%I for each row execute function public.fn_set_updated_at()',
+      'trg_' || t || '_updated_at', t);
+  end loop;
+end $$;
+
+comment on table public.config_fiscal_loja is
+  'Config fiscal por loja (CNPJ). Token do provedor cifrado (AES-GCM); certificado A1 nunca é gravado, só a validade. Escrita só por app/api/v1/fiscal.';
+comment on table public.regras_fiscais is
+  'CFOP/CST/alíquotas/IBS-CBS por operação, por loja. Seed pela função fn_semear_regras_fiscais (9051). validado_contador=false bloqueia produção no regime normal.';
+comment on table public.documentos_fiscais is
+  'Notas fiscais. Toda nota nasce rascunho; o usuário revisa e emite. Dados do veículo usado vão em infAdProd (sem grupo veicProd).';
+comment on table public.documento_fiscal_eventos is
+  'Eventos fiscais: cancelamento, carta de correção (CC-e) e inutilização.';
+
+-- ---- veículos: campos fiscais (migration 9050) ----
+-- ============================================================================
+-- 9050 — VEÍCULOS: CAMPOS FISCAIS
+--
+-- NCM completo (8 dígitos) fica no veículo; o padrão por categoria (8703
+-- automóvel, 8704 utilitário de carga, 8711 moto) é sugestão da aplicação.
+-- origem: compra_pf | troca | consignacao | compra_pj (vocabulário aberto).
+-- ============================================================================
+
+alter table public.veiculos add column if not exists ncm text;
+alter table public.veiculos add column if not exists custo_aquisicao bigint;
+alter table public.veiculos add column if not exists origem text;
+alter table public.veiculos add column if not exists nfe_entrada_id uuid references public.documentos_fiscais(id) on delete set null;
+alter table public.veiculos add column if not exists nfe_saida_id uuid references public.documentos_fiscais(id) on delete set null;
+
+alter table public.veiculos drop constraint if exists veiculos_ncm_8;
+alter table public.veiculos add constraint veiculos_ncm_8
+  check (ncm is null or ncm ~ '^[0-9]{8}$');
+alter table public.veiculos drop constraint if exists veiculos_custo_aquisicao_nao_negativo;
+alter table public.veiculos add constraint veiculos_custo_aquisicao_nao_negativo
+  check (custo_aquisicao is null or custo_aquisicao >= 0);
+
+create index if not exists veiculos_nfe_entrada_idx
+  on public.veiculos (nfe_entrada_id) where nfe_entrada_id is not null;
+create index if not exists veiculos_nfe_saida_idx
+  on public.veiculos (nfe_saida_id) where nfe_saida_id is not null;
+
+comment on column public.veiculos.custo_aquisicao is 'Custo de aquisição em centavos (valor da NF-e de entrada).';
+
+-- ---- seed das regras fiscais padrão (migration 9051) ----
+-- ============================================================================
+-- 9051 — SEED DAS REGRAS FISCAIS PADRÃO
+--
+-- Só sugestão: toda linha nasce validado_contador=false. No regime normal
+-- (CRT 3) CST/alíquota/redução ficam vazios até o contador validar, e a
+-- emissão em produção é bloqueada pela aplicação enquanto não validar.
+-- Simples (CRT 1/2/4): CSOSN 102 na saída; entrada sem destaque (CSOSN 900,
+-- editável conforme o contador).
+-- Venda presencial a consumidor de outra UF é tratada como interna
+-- (CFOP 5.102, idDest=1).
+-- ============================================================================
+
+create or replace function public.fn_semear_regras_fiscais(p_org uuid, p_crt int default 1)
+returns int
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_simples boolean := coalesce(p_crt, 1) in (1, 2, 4);
+  v_ent text := 'Compra para comercialização – veículo usado de pessoa física';
+  v_sai text := 'Venda de mercadoria adquirida ou recebida de terceiros – veículo usado';
+  v_n int;
+begin
+  insert into public.regras_fiscais
+    (organization_id, operacao, destino, tipo_pessoa, presencial, cfop,
+     natureza_operacao, csosn_ou_cst, validado_contador, ativo)
+  select p_org, r.operacao, r.destino, r.tipo_pessoa, r.presencial, r.cfop,
+         r.natureza,
+         case when v_simples then r.csosn_simples else null end,
+         false, true
+  from (values
+    ('ENT_COMPRA_PF', 'interna',      'PF', true, '1102', v_ent, '900'),
+    ('ENT_COMPRA_PF', 'interestadual','PF', true, '2102', v_ent, '900'),
+    ('ENT_TROCA',     'interna',      'PF', true, '1102', v_ent, '900'),
+    ('ENT_TROCA',     'interestadual','PF', true, '2102', v_ent, '900'),
+    ('SAI_VENDA', 'interna',      'PF',            true,  '5102', v_sai, '102'),
+    ('SAI_VENDA', 'interna',      'PJ_contrib',    true,  '5102', v_sai, '102'),
+    ('SAI_VENDA', 'interna',      'PJ_nao_contrib',true,  '5102', v_sai, '102'),
+    ('SAI_VENDA', 'interestadual','PJ_contrib',    true,  '6102', v_sai, '102'),
+    ('SAI_VENDA', 'interestadual','PJ_contrib',    false, '6102', v_sai, '102'),
+    ('SAI_VENDA', 'interestadual','PF',            false, '6108', v_sai, '102'),
+    ('SAI_VENDA', 'interestadual','PJ_nao_contrib',false, '6108', v_sai, '102'),
+    ('SAI_VENDA', 'interestadual','PF',            true,  '5102', v_sai, '102'),
+    ('SAI_VENDA', 'interestadual','PJ_nao_contrib',true,  '5102', v_sai, '102')
+  ) as r(operacao, destino, tipo_pessoa, presencial, cfop, natureza, csosn_simples)
+  on conflict (organization_id, operacao, destino, tipo_pessoa, presencial) do nothing;
+
+  get diagnostics v_n = row_count;
+  return v_n;
+end;
+$$;
+
+revoke execute on function public.fn_semear_regras_fiscais(uuid, int) from public, anon, authenticated;
+grant execute on function public.fn_semear_regras_fiscais(uuid, int) to service_role;
+
+comment on function public.fn_semear_regras_fiscais(uuid, int) is
+  'Semeia regras fiscais padrão da loja (validado_contador=false). Idempotente. Chamada só pelo servidor.';
+
+-- ---- reserva do PDV trava o carro (migration 9048) ----
+alter table public.negociacoes_de_veiculo add column if not exists reserva_expira_em timestamptz;
+
+create index if not exists negociacoes_reserva_ativa
+  on public.negociacoes_de_veiculo(organization_id, veiculo_id, reserva_expira_em)
+  where tipo = 'venda' and status = 'rascunho' and modalidade = 'reserva';
+
+-- Prazo vencido não é evento: quem lê o estoque chama isto antes, e o carro volta.
+create or replace function public.fn_pdv_liberar_reservas_vencidas(p_org uuid)
+returns integer language plpgsql security definer set search_path = '' as $$
+declare n integer;
+begin
+  if auth.uid() is not null and not (p_org in (select public.fn_user_org_ids())) then
+    raise exception 'Sem permissão.' using errcode = '42501';
+  end if;
+  update public.veiculos v set status = 'disponivel'
+   where v.organization_id = p_org and v.status = 'reservado'
+     and exists (select 1 from public.negociacoes_de_veiculo r
+                  where r.organization_id = p_org and r.veiculo_id = v.id and r.tipo = 'venda'
+                    and r.status = 'rascunho' and r.modalidade = 'reserva' and r.reserva_expira_em <= now())
+     and not exists (select 1 from public.negociacoes_de_veiculo r
+                  where r.organization_id = p_org and r.veiculo_id = v.id and r.tipo = 'venda'
+                    and r.status = 'rascunho' and r.modalidade = 'reserva' and r.reserva_expira_em > now());
+  get diagnostics n = row_count;
+  return n;
+end; $$;
+revoke execute on function public.fn_pdv_liberar_reservas_vencidas(uuid) from public, anon;
+grant execute on function public.fn_pdv_liberar_reservas_vencidas(uuid) to authenticated, service_role;
+
+create or replace function public.fn_pdv_reserva_trava_veiculo()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  ativa_nova boolean;
+  ativa_velha boolean := false;
+  v_status text;
+begin
+  ativa_nova := coalesce(new.tipo = 'venda' and new.status = 'rascunho' and new.modalidade = 'reserva'
+    and new.veiculo_id is not null and new.reserva_expira_em > now(), false);
+  if tg_op = 'UPDATE' then
+    ativa_velha := coalesce(old.tipo = 'venda' and old.status = 'rascunho' and old.modalidade = 'reserva'
+      and old.veiculo_id is not null and old.reserva_expira_em > now(), false);
+  end if;
+
+  -- Concluir um carro que outra negociação tem reservado.
+  if tg_op = 'UPDATE' and new.status = 'concluida' and old.status <> 'concluida'
+     and new.tipo = 'venda' and new.veiculo_id is not null
+     and exists (select 1 from public.negociacoes_de_veiculo r
+                  where r.organization_id = new.organization_id and r.veiculo_id = new.veiculo_id and r.id <> new.id
+                    and r.tipo = 'venda' and r.status = 'rascunho' and r.modalidade = 'reserva'
+                    and r.reserva_expira_em > now()) then
+    raise exception 'veiculo_reservado' using errcode = 'PT409';
+  end if;
+
+  -- Soltar: a reserva deixou de valer ou mudou de carro.
+  if ativa_velha and (not ativa_nova or new.veiculo_id is distinct from old.veiculo_id) then
+    update public.veiculos v set status = 'disponivel'
+     where v.organization_id = old.organization_id and v.id = old.veiculo_id and v.status = 'reservado'
+       and not exists (select 1 from public.negociacoes_de_veiculo r
+                        where r.organization_id = old.organization_id and r.veiculo_id = old.veiculo_id and r.id <> new.id
+                          and r.tipo = 'venda' and r.status = 'rascunho' and r.modalidade = 'reserva'
+                          and r.reserva_expira_em > now());
+  end if;
+
+  -- Travar: reserva nova, ou passou a valer de novo, ou mudou de carro.
+  if ativa_nova and (not ativa_velha or new.veiculo_id is distinct from old.veiculo_id) then
+    perform public.fn_pdv_liberar_reservas_vencidas(new.organization_id);
+    select status into v_status from public.veiculos
+     where organization_id = new.organization_id and id = new.veiculo_id for update;
+    if not found then
+      raise exception 'Veículo não encontrado no estoque.' using errcode = 'PT409';
+    end if;
+    if exists (select 1 from public.negociacoes_de_veiculo r
+                where r.organization_id = new.organization_id and r.veiculo_id = new.veiculo_id and r.id <> new.id
+                  and r.tipo = 'venda' and r.status = 'rascunho' and r.modalidade = 'reserva'
+                  and r.reserva_expira_em > now()) then
+      raise exception 'Esse veículo já está reservado em outra negociação.' using errcode = 'PT409';
+    end if;
+    -- Renovar o prazo de uma reserva vencida desta negociação: o carro ainda está reservado por ela.
+    if v_status <> 'disponivel' and not (v_status = 'reservado' and tg_op = 'UPDATE'
+        and old.modalidade = 'reserva' and old.veiculo_id = new.veiculo_id) then
+      raise exception 'Esse veículo não está disponível para reserva.' using errcode = 'PT409';
+    end if;
+    update public.veiculos set status = 'reservado'
+     where organization_id = new.organization_id and id = new.veiculo_id and status <> 'reservado';
+  end if;
+  return new;
+end; $$;
+revoke execute on function public.fn_pdv_reserva_trava_veiculo() from public, anon, authenticated;
+drop trigger if exists trg_pdv_reserva_trava_veiculo on public.negociacoes_de_veiculo;
+create trigger trg_pdv_reserva_trava_veiculo
+  after insert or update on public.negociacoes_de_veiculo
+  for each row execute function public.fn_pdv_reserva_trava_veiculo();
+
+-- ---- rascunho único por operação (migration 9052) ----
+-- manifest: Fiscal etapa 2: um rascunho vivo por negociação e operação (evita nota duplicada se o concluir rodar duas vezes) e `autorizada_em` em `documentos_fiscais`, que marca o efeito de autorização como já aplicado. Aditiva e idempotente.
+alter table public.documentos_fiscais add column if not exists autorizada_em timestamptz;
+
+create unique index if not exists documentos_fiscais_negociacao_operacao_key
+  on public.documentos_fiscais (negociacao_id, operacao)
+  where negociacao_id is not null and status not in ('cancelada', 'inutilizada');
+
+-- ---- fn_nfe_autorizada (migration 9053) ----
+-- manifest: Função `fn_nfe_autorizada(doc)`: ao autorizar uma NF-e preenche no veículo custo_aquisicao/origem/nfe_entrada_id (entradas) ou nfe_saida_id (venda) e grava o evento `nfe.autorizada` no event_log, numa só transação e uma única vez por nota. Só service_role executa. Aditiva e idempotente.
+create or replace function public.fn_nfe_autorizada(p_doc uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  d public.documentos_fiscais;
+begin
+  -- Trava a linha e marca antes: a segunda chamada (webhook + cron) não repete o efeito.
+  select * into d from public.documentos_fiscais where id = p_doc for update;
+  if not found or d.status <> 'autorizada' or d.autorizada_em is not null then
+    return false;
+  end if;
+
+  update public.documentos_fiscais set autorizada_em = now() where id = d.id;
+
+  if d.veiculo_id is not null then
+    if d.operacao in ('ENT_COMPRA_PF', 'ENT_TROCA') then
+      update public.veiculos
+         set custo_aquisicao = d.valor_total_cents,
+             origem = case d.operacao when 'ENT_TROCA' then 'troca' else 'compra_pf' end,
+             nfe_entrada_id = d.id
+       where id = d.veiculo_id and organization_id = d.organization_id;
+    elsif d.operacao = 'SAI_VENDA' then
+      update public.veiculos
+         set nfe_saida_id = d.id
+       where id = d.veiculo_id and organization_id = d.organization_id;
+    end if;
+  end if;
+
+  insert into public.event_log (organization_id, event_type, entity_kind, entity_id, payload)
+  values (d.organization_id, 'nfe.autorizada', 'documento_fiscal', d.id,
+          jsonb_build_object('operacao', d.operacao, 'veiculo_id', d.veiculo_id,
+                             'negociacao_id', d.negociacao_id, 'chave', d.chave,
+                             'valor_total_cents', d.valor_total_cents));
+  return true;
+end;
+$$;
+revoke all on function public.fn_nfe_autorizada(uuid) from public, anon, authenticated;
+grant execute on function public.fn_nfe_autorizada(uuid) to service_role;
+
+-- ---- fn_nfe_cancelada (migration 9061) ----
+create or replace function public.fn_nfe_cancelada(p_doc uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  d public.documentos_fiscais;
+begin
+  select * into d from public.documentos_fiscais where id = p_doc;
+  if not found or d.status <> 'cancelada' then
+    return false;
+  end if;
+
+  update public.veiculos
+     set nfe_entrada_id = null, custo_aquisicao = null, origem = null
+   where nfe_entrada_id = d.id and organization_id = d.organization_id;
+  update public.veiculos
+     set nfe_saida_id = null
+   where nfe_saida_id = d.id and organization_id = d.organization_id;
+  return true;
+end;
+$$;
+revoke all on function public.fn_nfe_cancelada(uuid) from public, anon, authenticated;
+grant execute on function public.fn_nfe_cancelada(uuid) to service_role;
+
+
+-- ---- fiscal etapa 3 (migration 9054) ----
+-- manifest: Fiscal etapa 3: fila de envio ao RENAVE (`renave_fila`), bucket privado `fiscal-arquivos` para XML/DANFE (guarda de 5 anos, sem delete pelo usuário), entrega ao comprador (`entrega_enviada_em`, opção `config_fiscal_loja.entrega_automatica` desligada por padrão), `renave_ativo` desligado por padrão e pacote mensal do contador (`fiscal_pacotes_mensais`). Leitura para a organização; escrita só pelo servidor. Aditiva e idempotente.
+-- ============================================================================
+-- 9054 — FISCAL ETAPA 3
+--
+--  * RENAVE: fila própria com retentativa (a nota autorizada enfileira; o cron
+--    envia). Um item por documento fiscal.
+--  * Arquivos: XML e DANFE ficam num bucket PRIVADO, só service role. O usuário
+--    recebe link assinado de curta duração.
+--  * Retenção: nota autorizada não pode ser apagada por 5 anos. A exceção é a
+--    exclusão da própria organização (cascade), que já é decisão de plataforma.
+--  * `entrega_automatica` e `renave_ativo` nascem FALSE: ligar é decisão da loja.
+-- ============================================================================
+
+alter table public.config_fiscal_loja add column if not exists entrega_automatica boolean not null default false;
+alter table public.config_fiscal_loja add column if not exists renave_ativo boolean not null default false;
+
+alter table public.documentos_fiscais add column if not exists xml_storage_path text;
+alter table public.documentos_fiscais add column if not exists pdf_storage_path text;
+alter table public.documentos_fiscais add column if not exists entrega_enviada_em timestamptz;
+
+-- A config já tem grant por coluna: as novas precisam entrar nele.
+grant select (entrega_automatica, renave_ativo) on public.config_fiscal_loja to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Bucket privado (sem policies em storage.objects: só service role acessa)
+-- ---------------------------------------------------------------------------
+insert into storage.buckets (id, name, public, file_size_limit)
+values ('fiscal-arquivos', 'fiscal-arquivos', false, 52428800)
+on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit;
+
+-- ---------------------------------------------------------------------------
+-- renave_fila
+-- ---------------------------------------------------------------------------
+create table if not exists public.renave_fila (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  documento_id uuid not null references public.documentos_fiscais(id) on delete cascade,
+  operacao text not null,
+  status text not null default 'pendente',
+  attempts integer not null default 0 check (attempts >= 0),
+  next_attempt_at timestamptz not null default now(),
+  last_error text,
+  enviado_em timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint renave_fila_documento_key unique (documento_id)
+);
+create index if not exists renave_fila_pendentes_idx
+  on public.renave_fila (next_attempt_at) where status = 'pendente';
+create index if not exists renave_fila_org_idx on public.renave_fila (organization_id);
+
+-- ---------------------------------------------------------------------------
+-- fiscal_pacotes_mensais
+-- ---------------------------------------------------------------------------
+create table if not exists public.fiscal_pacotes_mensais (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  competencia date not null,
+  storage_path text not null,
+  qtd_notas integer not null default 0,
+  enviado_para text,
+  enviado_em timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint fiscal_pacotes_mensais_mes_key unique (organization_id, competencia),
+  constraint fiscal_pacotes_mensais_dia1 check (extract(day from competencia) = 1)
+);
+
+-- ---------------------------------------------------------------------------
+-- RLS + grants + updated_at
+-- ---------------------------------------------------------------------------
+do $$
+declare t text;
+begin
+  foreach t in array array['renave_fila','fiscal_pacotes_mensais']
+  loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('drop policy if exists %I on public.%I', t || '_read', t);
+    execute format(
+      'create policy %I on public.%I for select to authenticated using (organization_id in (select public.fn_user_org_ids()) or public.fn_is_platform_admin())',
+      t || '_read', t);
+    execute format('revoke all on public.%I from anon, authenticated', t);
+    execute format('grant all on public.%I to service_role', t);
+    execute format('grant select on public.%I to authenticated', t);
+    execute format('drop trigger if exists %I on public.%I', 'trg_' || t || '_updated_at', t);
+    execute format(
+      'create trigger %I before update on public.%I for each row execute function public.fn_set_updated_at()',
+      'trg_' || t || '_updated_at', t);
+  end loop;
+end $$;
+
+-- ---------------------------------------------------------------------------
+-- Retenção: nota autorizada não é apagada por 5 anos
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_fiscal_bloqueia_delete()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if old.autorizada_em is not null
+     and old.autorizada_em > now() - interval '5 years'
+     and exists (select 1 from public.organizations o where o.id = old.organization_id) then
+    raise exception 'documento fiscal autorizado não pode ser apagado antes de 5 anos'
+      using errcode = 'P0001';
+  end if;
+  return old;
+end $$;
+
+drop trigger if exists trg_documentos_fiscais_retencao on public.documentos_fiscais;
+create trigger trg_documentos_fiscais_retencao
+  before delete on public.documentos_fiscais
+  for each row execute function public.fn_fiscal_bloqueia_delete();
+
+-- ---- renave_log (migration 9055) ----
+-- manifest: Log append-only de cada chamada ao Renave (endpoint, método, status, duração; sem payload nem dados pessoais) para auditar a integração. Aditiva e idempotente.
+create table if not exists public.renave_log (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  documento_id uuid references public.documentos_fiscais(id) on delete set null,
+  endpoint text not null,
+  metodo text not null,
+  status_http integer,
+  duracao_ms integer,
+  erro text,
+  created_at timestamptz not null default now()
+);
+create index if not exists renave_log_org_doc_idx on public.renave_log (organization_id, documento_id, created_at desc);
+
+alter table public.renave_log enable row level security;
+drop policy if exists renave_log_read on public.renave_log;
+create policy renave_log_read on public.renave_log for select to authenticated
+  using (organization_id in (select public.fn_user_org_ids()) or public.fn_is_platform_admin());
+revoke all on public.renave_log from anon, authenticated;
+grant all on public.renave_log to service_role;
+grant select on public.renave_log to authenticated;
+
+-- ---- PIS/COFINS na regra fiscal (migration 9056) ----
+-- manifest: PIS/COFINS passam a vir da regra fiscal (`cst_pis`/`cst_cofins`, default '07'), antes fixos em "07" no código. Aditiva e idempotente.
+alter table public.regras_fiscais add column if not exists cst_pis text not null default '07';
+alter table public.regras_fiscais add column if not exists cst_cofins text not null default '07';
+
+-- ---- CNPJ único no cadastro de clientes (migration 9057) ----
+
+do $$
+begin
+  create unique index if not exists uniq_contacts_org_cnpj
+    on public.contacts (organization_id, (regexp_replace(custom_fields #>> '{cadastro_cliente,cnpj}', '[^0-9]', '', 'g')))
+    where is_merged_into is null
+      and length(regexp_replace(custom_fields #>> '{cadastro_cliente,cnpj}', '[^0-9]', '', 'g')) = 14;
+exception when unique_violation then
+  -- Preserva fichas antigas duplicadas e instala a proteção para novas gravações.
+  create index if not exists idx_contacts_org_cnpj
+    on public.contacts (organization_id, (regexp_replace(custom_fields #>> '{cadastro_cliente,cnpj}', '[^0-9]', '', 'g')))
+    where is_merged_into is null
+      and length(regexp_replace(custom_fields #>> '{cadastro_cliente,cnpj}', '[^0-9]', '', 'g')) = 14;
+end
+$$;
+
+create or replace function public.fn_guardar_cnpj_unico_do_contato()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  cnpj text := regexp_replace(new.custom_fields #>> '{cadastro_cliente,cnpj}', '[^0-9]', '', 'g');
+begin
+  if new.is_merged_into is not null or coalesce(length(cnpj), 0) <> 14 then
+    return new;
+  end if;
+  if tg_op = 'UPDATE' then
+    if old.is_merged_into is null and old.organization_id = new.organization_id
+       and regexp_replace(old.custom_fields #>> '{cadastro_cliente,cnpj}', '[^0-9]', '', 'g') = cnpj then
+      return new;
+    end if;
+  end if;
+  -- A consulta depois do lock precisa enxergar o commit da outra gravação.
+  if current_setting('transaction_isolation') = 'repeatable read' then
+    raise serialization_failure using message = 'Grave o CNPJ com isolamento READ COMMITTED ou SERIALIZABLE.';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended(new.organization_id::text || ':' || cnpj, 0));
+  if exists (
+    select 1 from public.contacts c
+    where c.organization_id = new.organization_id and c.is_merged_into is null
+      and c.id <> new.id
+      and length(regexp_replace(c.custom_fields #>> '{cadastro_cliente,cnpj}', '[^0-9]', '', 'g')) = 14
+      and regexp_replace(c.custom_fields #>> '{cadastro_cliente,cnpj}', '[^0-9]', '', 'g') = cnpj
+  ) then
+    raise unique_violation using constraint = 'uniq_contacts_org_cnpj',
+      message = 'duplicate key value violates unique constraint "uniq_contacts_org_cnpj"';
+  end if;
+  return new;
+end
+$$;
+
+revoke execute on function public.fn_guardar_cnpj_unico_do_contato() from public, anon, authenticated;
+
+drop trigger if exists contatos_cnpj_unico on public.contacts;
+do $$
+begin
+  if to_regclass('public.uniq_contacts_org_cnpj') is null then
+    create trigger contatos_cnpj_unico
+      before insert or update of custom_fields, organization_id, is_merged_into on public.contacts
+      for each row execute function public.fn_guardar_cnpj_unico_do_contato();
+  end if;
+end
+$$;
+
+-- ---- Integração RENAVE por integradora (migration 9058) ----
+-- manifest: Integração RENAVE por integradora (Renave Fácil): credencial cifrada por organização (só os 4 últimos caracteres visíveis), situação do veículo no RENAVE, log append-only sem dados pessoais e bucket privado `renave-documentos` com expurgo LGPD. Aditiva e idempotente.
+
+-- ---------------------------------------------------------------------------
+-- renave_integracoes: uma credencial por organização e integradora.
+-- A chave é cifrada (AES-256-GCM) no servidor; o navegador nunca lê a coluna cifrada.
+-- ---------------------------------------------------------------------------
+create table if not exists public.renave_integracoes (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  integradora text not null default 'renave_facil' check (integradora in ('renave_facil')),
+  api_key_ciphertext bytea,
+  api_key_iv bytea,
+  api_key_tag bytea,
+  api_key_last4 text,
+  cnpj text check (cnpj is null or cnpj ~ '^[0-9]{14}$'),
+  url_plataforma text,
+  ativo boolean not null default false,
+  limite_creditos_aviso integer not null default 5 check (limite_creditos_aviso >= 0),
+  bloquear_venda_sem_confirmacao boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint renave_integracoes_org_integradora_key unique (organization_id, integradora)
+);
+
+-- ---------------------------------------------------------------------------
+-- renave_veiculos: situação de cada veículo no RENAVE (chave: org + veículo + integradora).
+-- ---------------------------------------------------------------------------
+create table if not exists public.renave_veiculos (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  veiculo_id uuid not null references public.veiculos(id) on delete cascade,
+  integradora text not null default 'renave_facil' check (integradora in ('renave_facil')),
+  situacao text check (situacao is null or situacao in ('S','T','C','X','V','E','I')),
+  enviado_em timestamptz,
+  nfe_compra_enviada_em timestamptz,
+  nfe_venda_enviada_em timestamptz,
+  saida_em timestamptz,
+  documentos jsonb not null default '{}'::jsonb,
+  ultimo_erro text,
+  ultimo_polling_em timestamptz,
+  proximo_polling_em timestamptz,
+  em_envio_ate timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint renave_veiculos_chave_key unique (organization_id, veiculo_id, integradora)
+);
+create index if not exists renave_veiculos_polling_idx
+  on public.renave_veiculos (proximo_polling_em) where situacao in ('S','T') or saida_em is not null;
+create index if not exists renave_veiculos_org_situacao_idx
+  on public.renave_veiculos (organization_id, situacao);
+
+-- ---------------------------------------------------------------------------
+-- renave_envios: log append-only. Sem payload, sem CPF, sem nome.
+-- ---------------------------------------------------------------------------
+create table if not exists public.renave_envios (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  veiculo_id uuid references public.veiculos(id) on delete set null,
+  integradora text not null default 'renave_facil',
+  operacao text not null,
+  endpoint text not null,
+  metodo text not null,
+  status_http integer,
+  duracao_ms integer,
+  codigo_erro text,
+  created_at timestamptz not null default now()
+);
+create index if not exists renave_envios_org_veiculo_idx
+  on public.renave_envios (organization_id, veiculo_id, created_at desc);
+
+-- ---------------------------------------------------------------------------
+-- RLS, grants e updated_at
+-- ---------------------------------------------------------------------------
+do $$
+declare t text;
+begin
+  foreach t in array array['renave_integracoes','renave_veiculos','renave_envios']
+  loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('drop policy if exists %I on public.%I', t || '_read', t);
+    execute format(
+      'create policy %I on public.%I for select to authenticated using (organization_id in (select public.fn_user_org_ids()) or public.fn_is_platform_admin())',
+      t || '_read', t);
+    execute format('revoke all on public.%I from anon, authenticated', t);
+    execute format('grant all on public.%I to service_role', t);
+  end loop;
+
+  grant select on public.renave_veiculos, public.renave_envios to authenticated;
+  -- Credencial: só colunas seguras. Ciphertext, iv e tag nunca chegam ao navegador.
+  grant select (id, organization_id, integradora, api_key_last4, cnpj, url_plataforma, ativo,
+                limite_creditos_aviso, bloquear_venda_sem_confirmacao, created_at, updated_at)
+    on public.renave_integracoes to authenticated;
+
+  foreach t in array array['renave_integracoes','renave_veiculos']
+  loop
+    execute format('drop trigger if exists %I on public.%I', 'trg_' || t || '_updated_at', t);
+    execute format(
+      'create trigger %I before update on public.%I for each row execute function public.fn_set_updated_at()',
+      'trg_' || t || '_updated_at', t);
+  end loop;
+end $$;
+
+drop view if exists public.renave_integracoes_safe;
+create view public.renave_integracoes_safe
+  with (security_invoker = true)
+  as
+  select id, organization_id, integradora, api_key_last4 as last4,
+         (api_key_last4 is not null) as tem_chave, -- last4 é gravado junto com a chave; ler o ciphertext daria permission denied ao invoker
+         cnpj, url_plataforma, ativo, limite_creditos_aviso,
+         bloquear_venda_sem_confirmacao, created_at, updated_at
+  from public.renave_integracoes;
+grant select on public.renave_integracoes_safe to authenticated, service_role;
+
+-- ---------------------------------------------------------------------------
+-- Bucket privado para os PDFs do RENAVE. Sem policies de Storage: acesso só pelo
+-- servidor, com URL assinada de curta duração.
+-- ---------------------------------------------------------------------------
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('renave-documentos', 'renave-documentos', false, 10485760, array['application/pdf'])
+on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit,
+  allowed_mime_types = excluded.allowed_mime_types;
+
+-- Remover a linha do veículo não deixa PDF órfão: o worker de expurgo LGPD apaga o objeto.
+create or replace function public.fn_fila_renave_documentos_removidos() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare caminho text;
+begin
+  for caminho in
+    select d ->> 'path' from jsonb_each(coalesce(old.documentos, '{}'::jsonb)) e(k, v),
+      lateral jsonb_array_elements(case when jsonb_typeof(e.v -> 'arquivos') = 'array' then e.v -> 'arquivos' else '[]'::jsonb end) d
+    where d ->> 'path' is not null
+  loop
+    insert into public.storage_redaction_queue (organization_id, bucket, object_path)
+    values (old.organization_id, 'renave-documentos', caminho)
+    on conflict (bucket, object_path) do update
+      set status = 'pending', attempts = 0, processed_at = null, error_message = null;
+  end loop;
+  return old;
+end;$$;
+revoke all on function public.fn_fila_renave_documentos_removidos() from public, anon, authenticated;
+grant execute on function public.fn_fila_renave_documentos_removidos() to service_role;
+drop trigger if exists renave_documentos_removidos on public.renave_veiculos;
+create trigger renave_documentos_removidos after delete on public.renave_veiculos
+  for each row execute function public.fn_fila_renave_documentos_removidos();
+
+-- ---- Recibos de pagamento do PDV (migration 9060) ----
+
+create table if not exists public.recibos_numeracao (
+  organization_id uuid primary key references public.organizations(id) on delete cascade,
+  ultimo bigint not null default 0
+);
+
+create table if not exists public.recibos_de_pagamento (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  negociacao_id uuid not null references public.negociacoes_de_veiculo(id) on delete restrict,
+  lancamento_id uuid not null unique references public.financial_entries(id) on delete restrict,
+  numero bigint not null,
+  valor_cents bigint not null check (valor_cents > 0),
+  forma_pagamento text,
+  parcela_numero int,
+  parcela_total int,
+  recebido_em timestamptz not null,
+  recebido_por_user_id uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  unique (organization_id, numero)
+);
+
+create index if not exists recibos_de_pagamento_negociacao_idx
+  on public.recibos_de_pagamento (negociacao_id, numero);
+
+alter table public.recibos_numeracao enable row level security;
+alter table public.recibos_de_pagamento enable row level security;
+
+-- Só leitura pela API; escrita só pelo gatilho abaixo (security definer).
+drop policy if exists recibos_de_pagamento_select on public.recibos_de_pagamento;
+create policy recibos_de_pagamento_select on public.recibos_de_pagamento
+  for select using (
+    (organization_id in (select public.fn_user_org_ids())) or (select public.fn_is_platform_admin())
+  );
+
+drop policy if exists recibos_numeracao_select on public.recibos_numeracao;
+create policy recibos_numeracao_select on public.recibos_numeracao
+  for select using (
+    (organization_id in (select public.fn_user_org_ids())) or (select public.fn_is_platform_admin())
+  );
+
+create or replace function public.fn_pdv_emitir_recibo() returns trigger
+language plpgsql security definer set search_path=public as $$
+declare
+  proximo bigint;
+begin
+  if new.status <> 'paid' or new.direction <> 'in' or new.negociacao_id is null then
+    return new;
+  end if;
+  -- Contra-lançamento (estorno) não é dinheiro recebido.
+  if new.reverses_entry_id is not null then
+    return new;
+  end if;
+  -- Financiamento e consórcio quem paga é o banco: entram no termo de quitação, não em recibo.
+  if coalesce(new.forma_pagamento, '') in ('financiamento', 'consorcio') then
+    return new;
+  end if;
+  if tg_op = 'UPDATE' and old.status = 'paid' then
+    return new;
+  end if;
+  -- Já tem recibo: não queima número.
+  if exists (select 1 from recibos_de_pagamento where lancamento_id = new.id) then
+    return new;
+  end if;
+
+  insert into recibos_numeracao (organization_id, ultimo) values (new.organization_id, 1)
+  on conflict (organization_id) do update set ultimo = recibos_numeracao.ultimo + 1
+  returning ultimo into proximo;
+
+  insert into recibos_de_pagamento (
+    organization_id, negociacao_id, lancamento_id, numero, valor_cents,
+    forma_pagamento, parcela_numero, parcela_total, recebido_em, recebido_por_user_id
+  ) values (
+    new.organization_id, new.negociacao_id, new.id, proximo, new.amount_cents,
+    new.forma_pagamento, new.parcela_numero, new.parcela_total,
+    coalesce(new.paid_at, now()), coalesce(auth.uid(), new.created_by_user_id)
+  );
+  return new;
+end $$;
+revoke all on function public.fn_pdv_emitir_recibo() from public, anon, authenticated;
+
+drop trigger if exists trg_pdv_emitir_recibo on public.financial_entries;
+create trigger trg_pdv_emitir_recibo
+  after insert or update of status on public.financial_entries
+  for each row execute function public.fn_pdv_emitir_recibo();
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
@@ -67195,3 +68268,61 @@ grant execute on function public.fn_decrypt_oauth(bytea) to service_role;
 grant execute on function public.fn_encrypt_oauth(text) to service_role;
 grant execute on function public.fn_lgpd_cascade_redact_contact(uuid, uuid, uuid) to service_role;
 grant execute on function public.fn_update_budget_consumption() to service_role;
+
+-- ---- Token de revenda da Focus NFe (migration 9059) ----
+-- manifest: Token de revenda da Focus NFe por instalação (singleton), cifrado por fn_encrypt_oauth, server-side only. Aditiva e idempotente.
+create table if not exists public.platform_fiscal_focus (
+  id smallint primary key default 1,
+  token_revenda_encrypted bytea,
+  updated_at timestamptz not null default now(),
+  updated_by uuid
+);
+alter table public.platform_fiscal_focus drop constraint if exists platform_fiscal_focus_singleton;
+alter table public.platform_fiscal_focus add constraint platform_fiscal_focus_singleton check (id = 1);
+comment on table public.platform_fiscal_focus is
+  'Token de revenda da Focus NFe desta INSTALAÇÃO (singleton). Server-side only: RLS ligada sem policies e grants revogados de anon/authenticated. O token nunca volta ao browser.';
+comment on column public.platform_fiscal_focus.token_revenda_encrypted is
+  'Cifrado por fn_encrypt_oauth. Nunca em claro: sem a chave mestra o save recusa.';
+alter table public.platform_fiscal_focus enable row level security;
+revoke all on public.platform_fiscal_focus from anon, authenticated;
+grant select, insert, update on public.platform_fiscal_focus to service_role;
+drop trigger if exists trg_platform_fiscal_focus_updated_at on public.platform_fiscal_focus;
+create trigger trg_platform_fiscal_focus_updated_at
+  before update on public.platform_fiscal_focus
+  for each row execute function public.fn_set_updated_at();
+
+-- ---- Fiscal: token e numeração por ambiente (migration 9061) ----
+-- manifest: Correções do módulo fiscal: token de homologação da Focus separado do de produção (`provider_token_homolog_*`, cifrado, invisível ao browser), numeração própria da homologação (`proximo_numero_nfe_homologacao`, para os testes não abrirem buracos na produção), `fn_nfe_cancelada(doc)`, que desfaz no veículo o que a autorização da nota tinha gravado, e `set search_path` na trava de retenção de 5 anos. Aditiva e idempotente.
+-- ============================================================================
+-- 9061 — FISCAL: CORREÇÕES
+--
+--  * A Focus devolve um token por ambiente (token_producao / token_homologacao).
+--    As colunas `provider_token_*` antigas passam a ser o de produção; o de
+--    homologação ganha colunas próprias. Fora do grant por coluna de 9049:
+--    `authenticated` não lê.
+--  * Numeração por ambiente: a homologação tem contador próprio. Na primeira
+--    aplicação ele herda o contador atual (é o que a homologação vinha usando).
+--  * Cancelamento: a nota cancelada deixa de valer como entrada/saída do carro.
+-- ============================================================================
+
+alter table public.config_fiscal_loja add column if not exists provider_token_homolog_cifrado bytea;
+alter table public.config_fiscal_loja add column if not exists provider_token_homolog_iv bytea;
+alter table public.config_fiscal_loja add column if not exists provider_token_homolog_tag bytea;
+
+do $$
+begin
+  if not exists (
+    select 1 from information_schema.columns
+     where table_schema = 'public' and table_name = 'config_fiscal_loja'
+       and column_name = 'proximo_numero_nfe_homologacao'
+  ) then
+    alter table public.config_fiscal_loja add column proximo_numero_nfe_homologacao bigint not null default 1;
+    update public.config_fiscal_loja set proximo_numero_nfe_homologacao = proximo_numero_nfe;
+  end if;
+end $$;
+
+alter table public.config_fiscal_loja drop constraint if exists config_fiscal_numero_homolog_valido;
+alter table public.config_fiscal_loja add constraint config_fiscal_numero_homolog_valido
+  check (proximo_numero_nfe_homologacao >= 1);
+
+grant select (proximo_numero_nfe_homologacao) on public.config_fiscal_loja to authenticated;

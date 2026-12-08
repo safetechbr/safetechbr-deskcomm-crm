@@ -1,199 +1,89 @@
-# CRM Automações — Fluxos visuais (Design)
+# CRM Automações — Fluxos visuais (Design, revisão 2026-12-02)
 
 **Spec:** `.specs/features/crm-automacao-fluxos/spec.md`
-**Status:** Draft
+**Status:** Approved (spec) · **Design P2 reescrito em 2026-12-02 sobre o código real; D1, D2 e D3 aprovadas pelo responsável em 2026-12-02.**
 
----
+## O que mudou em relação ao design de 2026-08-22
 
-## Architecture Overview
+O design antigo assumia um código que nunca existiu com esses nomes. Conferido em 2026-12-02:
 
-Dois produtos, dois relógios:
-
-| | Automação CRM | Follow-up |
-| --- | --- | --- |
-| Relógio | Evento no `event_log` (drain) | `next_eval_at` + cron de enrollment |
-| Persistência | `automation_rules` (+ `graph` em P2) | pointers/versions/enrollments |
-| IA | Não | `followup_turn` |
-
-O canvas de automação **reusa React Flow e o visual Sage** do builder de follow-up. **Não** reusa `followup_enrollments`, `node-handlers` de wait/classify, nem publish imutável de versão (regra de automação continua mutável com switch; não há lead “em voo” pinado numa versão).
-
-```mermaid
-flowchart TD
-  subgraph ui [UI /app/webhooks]
-    Canvas[AutomationFlowCanvas]
-    Compile[compileGraph]
-  end
-  subgraph api [API existente]
-    CRUD["/api/v1/automation-rules"]
-  end
-  subgraph db [Postgres]
-    Rules[automation_rules]
-  end
-  subgraph motor [Já existe]
-    Drain[event-log-drain]
-    Eng[engine.ts]
-    Exec[actions/*]
-  end
-  Canvas --> Compile
-  Compile --> CRUD
-  CRUD --> Rules
-  Drain --> Eng
-  Eng --> Rules
-  Eng --> Exec
-```
-
-P1: canvas → `compileGraph` → `trigger_event` + `conditions` + `actions` (colunas atuais). Motor **não abre**.
-
-P2: coluna `graph jsonb` (rascunho = verdade quando ramificado). Motor ganha `walkGraph(graph, context)` no lugar do loop linear **somente** se `graph` tem ramificação; senão continua o loop atual (uma função, dois modos).
-
----
-
-## Code Reuse Analysis
-
-### Existing Components to Leverage
-
-| Component | Location | How to Use |
-| --- | --- | --- |
-| Motor + contexto | `lib/automation/engine.ts` `buildContext` | Única hidratação de lead/contact/event |
-| Condições | `lib/automation/conditions.ts` | Mesmo `evaluateConditions` nos nós |
-| Ações | `lib/automation/actions/*` + `register-all.ts` | Nenhum executor novo |
-| Zod regras | `lib/schemas/webhooks.ts` | P1: continua sendo o contrato de API; P2: grafo Zod à parte + compile |
-| Editor linear | `RuleEditor.tsx` | Substituído pelo canvas; forms de ação reusam `ActionConfigForm` |
-| Labels PT | `app/app/webhooks/_components/labels.ts` | Paleta e nós |
-| React Flow mappers | `lib/followup/graph-mappers.ts` | **Padrão**, não o schema de nós do follow-up |
-| Visual nós | `app/app/ai/followups/[id]/_components/nodes/` | Copiar tokens Sage (cores, handles), tipos novos em pasta de webhooks |
-| CRUD + audit | `app/api/v1/automation-rules/` | Estender PATCH body; actions de audit já existem |
-| E2E | `tests/e2e/webhooks.spec.ts` | Estender: abrir canvas em vez do sheet |
-| Invariantes | `tests/invariants/automation-*.test.ts` | P2: caso ramo + fail-closed |
-
-### Integration Points
-
-| System | Integration Method |
+| Premissa do design antigo | Realidade |
 | --- | --- |
-| `event_log` drain | Inalterado |
-| Throttle WhatsApp | `postponeUntil` no executor — evento inteiro, não nó |
-| MCP operação | Tools de ligar/listar regra já existem; canvas é UI humana |
-| Follow-up builder | Só CSS/tokens; zero import de `graph-schema` de follow-up |
+| Canvas novo em `flow/`, compile/decompile em `compile-graph.ts` | **P1 já entregue**: `app/app/webhooks/automacoes/[id]/` + `lib/automation/desenho-da-regra.ts` (`desenhoDaRegra` ⇄ `corpoDoDesenho`), E2E `designer-de-automacoes.spec.ts` verde |
+| "v1 excluiu OU/grupos de condição" | #2727 entregou grupos `{all}`/`{any}` em `conditions.ts`; o desenho os preserva verbatim |
+| Coluna `graph jsonb` + migration + linha no MANIFEST | **Desnecessário** (ver D1). E o MANIFEST é histórico: migration nova leva só o cabeçalho `-- manifest:` no `.sql` |
+| Motor troca o loop linear por `walkGraph` | **Desnecessário**: o motor já executa ação aninhada, via `ai_decide` (`lib/automation/actions/ai-decide.ts`) |
 
-### CONCERNS
+## D1 — Decisão a confirmar: ramificar como AÇÃO, não como grafo novo
 
-Não há `.specs/codebase/CONCERNS.md`. Ponto frágil **CONFIRMADO** no próprio engine: duplicata `entity_kind` lead vs crm_lead — qualquer walk de grafo **reusa** o mesmo filtro, não reimplementa.
+**Escolha (recomendada):** novo tipo de ação `condicional` ("Se / Senão") que mora em `actions`, no mesmo padrão do `ai_decide`.
 
----
-
-## Components
-
-### `lib/automation/graph-schema.ts`
-
-- **Purpose:** Zod do grafo de automação (nós `trigger` \| `condition` \| `action` \| `end`).
-- **Location:** `lib/automation/graph-schema.ts` + `graph-schema.test.ts`
-- **Interfaces:**
-  - `AutomationGraph` — `{ nodes, edges }`
-  - `validateAutomationGraph(graph): ValidationError[]` — 1 trigger, DAG, caminhos até `end`, tipos de ação ∈ registry
-- **Dependencies:** Zod 4, lista de `type` dos executores
-- **Reuses:** Ideia de `lib/followup` graph-schema; **schema próprio** (sem wait/ai)
-
-### `lib/automation/compile-graph.ts`
-
-- **Purpose:** P1: grafo linear ⇄ colunas v1. P2: detecta ramificação (`isLinear`).
-- **Interfaces:**
-  - `compileLinear(graph): { trigger_event, conditions, actions } | fail`
-  - `decompileLinear(rule): AutomationGraph`
-- **Reuses:** `TRIGGER_EVENTS`, `actionSchema`
-
-### `lib/automation/walk-graph.ts` (P2)
-
-- **Purpose:** Percorre o DAG no contexto do evento; chama `getAction().execute` na ordem do caminho.
-- **Interfaces:** `walkGraph(ctx, graph): ActionResultDetail[]`
-- **Dependencies:** `evaluateConditions`, `getAction`
-- **Reuses:** mesmo `ActionCtx`
-
-### `AutomationFlowCanvas`
-
-- **Purpose:** Builder na aba Automações.
-- **Location:** `app/app/webhooks/_components/flow/`
-- **Reuses:** `@xyflow/react` (já no bundle do follow-up), `ActionConfigForm`, `TriggerConfig` via labels, dynamic import do canvas (mesmo cuidado de bundle do follow-up)
-
-### API
-
-- P1: body do POST/PATCH **inalterado** (colunas). Canvas compile no client **e** revalida no server (não confiar só no client).
-- P2: `graph` opcional no PATCH. Se `graph` ramificado, colunas `conditions`/`actions` viram projeção linear do caminho “sempre” **ou** `[]` + motor lê `graph`. **Escolha:** motor lê `graph` quando `graph.nodes` tem `condition` com 2 saídas; senão lê colunas. Compile no save preenche os dois quando linear (compat listagens/MCP).
-
----
-
-## Data Models
-
-### P1 (sem migration)
-
-Colunas atuais. Grafo só na memória da UI.
-
-### P2
-
-```sql
--- apêndice idempotente baseline + migration nova + MANIFEST
-alter table public.automation_rules
-  add column if not exists graph jsonb;
+```ts
+// uma entrada de automation_rules.actions
+{ type: "condicional",
+  config: { conditions: Conditions,          // o MESMO schema/avaliador de hoje
+            entao: Acao[],                    // 1..N, só ações simples
+            senao: Acao[] } }                 // 1..N, só ações simples
 ```
 
-```typescript
-type NodeType = "trigger" | "condition" | "action" | "end";
-
-interface AutomationNode {
-  id: string;
-  type: NodeType;
-  label: string;
-  position: { x: number; y: number };
-  config:
-    | { event: typeof TRIGGER_EVENTS[number] } // trigger
-    | { checks: RuleCondition[]; combinator: "and" } // condition
-    | { type: ActionType; config: Record<string, unknown> } // action
-    | Record<string, never>; // end
-}
-
-interface AutomationEdge {
-  id: string;
-  source: string;
-  target: string;
-  condition: { type: "always" } | { type: "cond_result"; value: boolean };
-}
-```
-
-**Relationships:** 1 row `automation_rules` : 1 `graph`. Runs continuam 1:1 com execução da regra no evento. Sem enrollment.
-
-Não há versionamento imutável: editar grafo de regra **ativa** é perigoso. **Decisão:** PATCH em `graph` de regra `is_active=true` exige `is_active: false` no mesmo request **ou** 409 `rule_must_pause_to_edit_graph`. Liga de novo depois. (Alinha com “nasce pausada”.)
-
----
-
-## Error Handling Strategy
-
-| Error Scenario | Handling | User Impact |
+| | Ação `condicional` (escolha) | `graph jsonb` + `walkGraph` (spec original) |
 | --- | --- | --- |
-| Grafo não-linear no P1 save | 422 lista por nó | Toast + âncora no canvas |
-| Ramo sem aresta (P2) | run `failed`, sem ações do outro ramo | Atividade mostra erro do nó |
-| Ação falha no meio do caminho | igual v1: continua demais ações **daquele caminho**; status `partial` | Atividade |
-| Postpone WhatsApp | evento volta pending | Run não grava sucesso prematuro |
-| SSRF call_webhook | executor atual | Run failed/partial |
+| Migration / baseline / `test:db` de schema | Nenhuma | Sim (3 artefatos + RLS revisada) |
+| Mexe em `engine.ts` | Não | Sim (dois modos de execução) |
+| Listagem, MCP, runs, `automation_rules` | Intactos | Duas fontes de verdade (colunas + graph) |
+| Round-trip do desenho | Mesmas colunas | Novo mapeamento |
+| Reversível | Sim: some o tipo, regras antigas intactas | Coluna fica para sempre |
+| Limite | Um nível de Se/Senão (sem aninhar), sem Senão-Se em cadeia | Qualquer DAG |
 
----
+Limite aceito: **um Se/Senão por regra, sem aninhar condicional dentro de condicional**. Cadeia "se A, senão se B" = duas regras ou um segundo Se/Senão em sequência (fila). Se o responsável quiser DAG livre, volta-se ao grafo — a escolha custa uma migration, não uma reescrita do designer.
 
-## Tech Decisions
+## Como cada requisito da spec fica satisfeito
 
-| Decision | Choice | Rationale |
-| --- | --- | --- |
-| Não fundir com follow-up | Dois motores | Relógios diferentes; spec follow-up já proibiu webhook-as-node no MVP daquele produto |
-| P1 sem migration | Compile para colunas | Menor risco; DoD de schema só em P2 |
-| Pause para editar grafo ramificado | 409 se ativa | Evita mudar caminho sob eventos in-flight do drain |
-| Sem cadeia regra→regra | Depth 1 | Escrito na v1; não inventar |
-| Condition só AND dentro do nó | Combinator `"and"` | OU de produto = dois nós / dois ramos, não grupos aninhados (v1 excluiu OU/grupos; ramo é o OU estrutural) |
-| Client + server validate | Zod no PATCH | Borda não confia no canvas |
+| ID | Como |
+| --- | --- |
+| AUTOFLUXO-06 | O executor avalia `conditions` com `evaluateConditions` e roda só `entao` ou só `senao` |
+| AUTOFLUXO-07 (fail-closed sem aresta) | **Muda de lugar:** a falta de ramo é recusada **ao salvar** (422, ancorado na caixa): `entao` e `senao` têm de ter ≥1 ação. Run nunca encontra ramo vazio |
+| AUTOFLUXO-08 (pausar para editar grafo) | Hoje editar regra ativa já é permitido e vale a mesma exposição para qualquer ação. **Não introduzir 409 novo**; registrar como decisão D2 |
+| AUTOFLUXO-09 (validador) | Schema Zod do `config` da ação + mensagens por caixa no `validarDesenho`; sem ciclo possível (estrutura em árvore) |
+| AUTOFLUXO-10 (anti-loop depth 1) | Inalterado (`caused_by_rule` no engine). O veto de laço (`acoesQueFechamLaco`) passa a **descer** nas duas listas, como já desce no `ai_decide` |
+| AUTOFLUXO-11/12 | Rótulos PT da caixa nova; empty state da aba Automações (tarefa R7) |
 
----
+## Componentes
 
-## Test strategy (substitui TESTING.md ausente)
+### `lib/schemas/webhooks.ts` (R1)
+- `condicionalConfigSchema`: `conditions` (reuso de `conditionsSchema`), `entao`/`senao` com 1..`MAXIMO_DE_ACOES` ações simples cada. **Proibido** dentro dos ramos: `condicional` e `ai_decide`.
+- `tiposDeAcao` desce em `entao` e `senao` (hoje desce só em `ai_decide.opcoes`) → `acoesQueFechamLaco` e o veto da #1528 continuam valendo.
+- Teto total: a soma de ações da regra, ramos incluídos, não passa de `MAXIMO_DE_ACOES`.
 
-| Layer | Gate | Parallel-safe |
-| --- | --- | --- |
-| `lib/automation/*.ts` | `pnpm exec vitest run <file>` | Yes |
-| Route automation-rules | unit da rota se existir; senão schema test | Yes |
-| Invariantes RLS / motor | `pnpm test:db` | No (Docker Postgres) |
-| UI canvas | `pnpm test:e2e` spec webhooks | No |
+### `lib/automation/actions/condicional.ts` (R2)
+- Segue `ai-decide.ts`: `registerAction({ type: "condicional", postponeUntil, execute })`, registrada em `register-all.ts`.
+- `postponeUntil`: avalia `conditions` sobre `ctx.context` (função pura) e delega **só ao ramo que será tomado**. Ramo não tomado não adia o evento.
+- `execute`: roda o ramo na ordem; devolve **um** `ActionResultDetail` com `detail: { ramo: "entao"|"senao", resultados: [...] }`. `status`: `success` se todas ok; `failed` se alguma falhou ou foi pulada; `postponed` se alguma adiou. Mesma honestidade do agregador do motor (nunca "sucesso" para o que não saiu).
+- `actionIndex`/`ruleActions` (id da entrega do webhook, #1529): o ramo repassa o índice da ação `condicional` externa + posição interna, sem colidir com ações vizinhas. Teste cobre ids distintos.
+
+### `lib/automation/desenho-da-regra.ts` (R3)
+- Nova caixa `kind: "se"` com **duas saídas**: `sim` e `nao`. `desenhoDaRegra` converte a ação `condicional` em caixa `se` + duas filas; `corpoDoDesenho` faz o caminho inverso.
+- Regra de forma: a caixa `se` só entra na fila principal (uma por regra); cada saída é uma fila de ações. Novas frases em `PROBLEMAS` (ramo vazio, `se` aninhado, `se` duplicado, `se` fora do lugar).
+- Round-trip testado: regra gravada → desenho → corpo → idêntica, inclusive `condicional`.
+
+### Canvas (R4): `CanvasDaAutomacao`, `CaixaDaAutomacao`, `PaletaDaAutomacao`, `PainelDaCaixa`
+- Caixa "Se / Senão" com dois pontos de saída rotulados "Sim" e "Não"; painel reusa o editor de linhas de condição da caixa de Condições.
+- A caixa "Condições" atual (filtro que **impede** a regra de rodar) continua; o Se/Senão é o **desvio**.
+
+### Atividade (R5): `ActivityTab.tsx`
+- Mostra, para a ação `condicional`, qual ramo foi tomado e o resultado de cada ação dele (lê `detail.ramo`/`detail.resultados`; run antigo não muda).
+
+## Test strategy
+
+| Camada | Gate |
+| --- | --- |
+| schema/laço, executor, desenho | `pnpm exec vitest run <arquivo>` |
+| Motor real (dois estágios → duas tags; isolamento) | `pnpm test:db` (Docker) |
+| Canvas + Atividade | `pnpm exec playwright test tests/e2e/designer-de-automacoes.spec.ts` |
+| Fim | `pnpm typecheck`, `pnpm lint` nos arquivos tocados |
+
+## Decisões (todas aprovadas em 2026-12-02)
+
+- **D1** Ramificar como ação `condicional` (recomendado) ou grafo `graph jsonb`.
+- **D2** Não criar 409 "pausar para editar". Concordar?
+- **D3** Um Se/Senão por regra, sem aninhar. Aceitável para o primeiro corte?

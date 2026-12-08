@@ -147,34 +147,11 @@ test("trocar de aba logo após digitar NÃO volta à aba anterior", async ({ pag
   ).toHaveAttribute("aria-selected", "true");
 });
 
-test('a aba "Fechadas" mostra número', async ({ page }) => {
-  // Ela existia sem contador nenhum. Num inbox antigo é o número que diz o
-  // tamanho do arquivo, e a ausência fazia a aba parecer um lugar vazio.
-  //
-  // ⚠️ O badge NÃO mostra zero, e isso é deliberado — vale para todas as abas,
-  // senão cada aba vazia carregaria um zero. Então o teste precisa criar a sua
-  // conversa fechada: torcer para o ambiente ter uma é o que fazia este caso
-  // reprovar um produto correto em banco fresco.
-  //
-  // E ele CRIA a sua em vez de fechar uma existente. Este Supabase é
-  // compartilhado entre frentes; fechar conversa alheia muda o mundo de outra
-  // spec, e o estrago apareceria longe daqui.
-  const aberta = await page.request.post("/api/v1/conversations/open-with-contact", {
-    data: { phone_number: `+5511${Date.now().toString().slice(-9)}`, name: "Arquivo do teste" },
-  });
-  expect(aberta.ok(), await aberta.text()).toBe(true);
-  // `open-with-contact` devolve `{ conversation_id, contact_id }` — NAO um `id`.
-  // Supor `id` produzia `invalid input syntax for type uuid: "undefined"`, e o
-  // erro chegava como 500 do banco, longe da causa. Medido no CI em 2026-09-13.
-  const { data: conversa } = await aberta.json();
-
-  const fechada = await page.request.patch(`/api/v1/conversations/${conversa.conversation_id}`, {
-    data: { status: "closed" },
-  });
-  expect(fechada.ok(), await fechada.text()).toBe(true);
-
-  await page.reload();
-  await expect(page.getByRole("tab", { name: /Fechadas/i })).toHaveText(/\d/);
+test('a faixa não tem mais a aba "Fechadas"', async ({ page }) => {
+  // Saiu a pedido do produto: "Arquivadas" guarda o passado e `?filter=closed`
+  // segue valendo por link. O botão é que não volta sem ninguém perceber.
+  await expect(page.getByRole("tab", { name: /Arquivadas/i })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /Fechadas/i })).toHaveCount(0);
 });
 
 test("número e Não lidos sobrevivem à recarga e permanecem na sua organização", async ({ page }) => {
@@ -194,12 +171,20 @@ test("número e Não lidos sobrevivem à recarga e permanecem na sua organizaç�
     expect(error).toBeNull();
     return data!.id as string;
   };
+  const abrirFiltros = async () => {
+    const botao = page.getByRole("button", { name: /^Filtros(?: ativos)?$/ });
+    await expect(botao).toBeVisible();
+    if ((await botao.getAttribute("aria-expanded")) === "false") await botao.click();
+  };
   const trocar = async (id: string) => {
+    await page.goto("/app/dashboard");
     const seletor = page.getByTestId("tenant-switcher");
     await seletor.click();
     await page.getByTestId(`tenant-switcher-item-${id}`).click();
     await expect(seletor).toBeEnabled();
     await expect.poll(async () => (await page.context().cookies()).find((cookie) => cookie.name === "active_org")?.value).toBe(id);
+    await page.goto("/app/inbox");
+    await abrirFiltros();
   };
   const numero = page.getByRole("combobox", { name: "Filtrar por número de WhatsApp" });
   const naoLidos = page.getByRole("button", { name: "Não lidos", exact: true });
@@ -234,6 +219,7 @@ test("número e Não lidos sobrevivem à recarga e permanecem na sua organizaç�
     await naoLidos.click();
     await expect(naoLidos).toHaveAttribute("aria-pressed", "true");
     await page.reload();
+    await abrirFiltros();
     await expect(numero).toHaveText(canais[0]!.nome);
     await expect(naoLidos).toHaveAttribute("aria-pressed", "true");
 
@@ -252,11 +238,13 @@ test("número e Não lidos sobrevivem à recarga e permanecem na sua organizaç�
     const removido = await db.from("channel_sessions").delete().eq("organization_id", canais[1]!.org).eq("id", canais[1]!.id);
     expect(removido.error).toBeNull();
     await page.reload();
+    await abrirFiltros();
     await expect(numero).toHaveText("Número removido");
     mkdirSync("evidence/antigos-core-3402", { recursive: true });
     await page.screenshot({ path: "evidence/antigos-core-3402/numero-removido.png" });
     await page.getByRole("button", { name: "Limpar filtros", exact: true }).click();
     await page.reload();
+    await abrirFiltros();
     await expect(numero).toHaveText("Todos os números");
     await trocar(canais[0]!.org);
     await expect(numero).toHaveText(canais[0]!.nome);
@@ -269,6 +257,7 @@ test("número e Não lidos sobrevivem à recarga e permanecem na sua organizaç�
       Object.defineProperty(window, "localStorage", { configurable: true, get() { throw new DOMException("Bloqueado", "SecurityError"); } });
     });
     await page.reload();
+    await abrirFiltros();
     await expect(naoLidos).toHaveAttribute("aria-pressed", "false");
     await naoLidos.click();
     await expect(naoLidos).toHaveAttribute("aria-pressed", "true");

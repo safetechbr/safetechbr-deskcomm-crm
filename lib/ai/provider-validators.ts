@@ -30,14 +30,10 @@ const TIMEOUT_MS = 5000;
 /** Só do provedor personalizado — ver `validateCustomKey`. */
 const TIMEOUT_MS_CUSTOM = 10000;
 
-async function timedFetch(url: string, init: RequestInit, timeoutMs: number = TIMEOUT_MS): Promise<Response> {
-  const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    return await fetch(url, { ...init, signal: ctrl.signal });
-  } finally {
-    clearTimeout(t);
-  }
+// O limite vale também para ler o corpo: a Requesty devolve o cabeçalho 200 na
+// hora e leva >10s no corpo do catálogo, e `res.json()` esperava sem fim.
+function timedFetch(url: string, init: RequestInit, timeoutMs: number = TIMEOUT_MS): Promise<Response> {
+  return fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
 }
 
 export async function validateAnthropicKey(apiKey: string): Promise<ValidationResult> {

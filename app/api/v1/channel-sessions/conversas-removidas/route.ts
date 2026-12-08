@@ -5,6 +5,7 @@ import { audit } from "@/lib/audit";
 import { fail, ok } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
 import { mfaEmDivida } from "@/lib/auth/server";
+import { idsDeCardsSemConversa } from "@/lib/channels/apagar-historico";
 import {
   apagarSobrasDeCanaisRemovidos,
   listarSobrasDeCanaisRemovidos,
@@ -30,10 +31,15 @@ export async function GET(): Promise<Response> {
   const authz = await requireRole("admin", { requestId, resource: "channel_sessions", allowPlatformAdmin: "leitura" });
   if (!authz.ok) return authz.response;
   try {
-    const canais = await listarSobrasDeCanaisRemovidos(createAdminClient(), authz.org.orgId);
+    const admin = createAdminClient();
+    const [canais, cardsSemConversa] = await Promise.all([
+      listarSobrasDeCanaisRemovidos(admin, authz.org.orgId),
+      idsDeCardsSemConversa(admin, authz.org.orgId),
+    ]);
     return ok(
       {
         canais,
+        cards_sem_conversa: cardsSemConversa.length,
         total_conversas: canais.reduce((s, c) => s + c.conversas, 0),
         total_mensagens: canais.reduce((s, c) => s + c.mensagens, 0),
       },

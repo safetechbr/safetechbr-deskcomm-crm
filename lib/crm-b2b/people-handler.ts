@@ -40,7 +40,8 @@ export async function listPeopleHandler(
     .limit(limit);
 
   if (opts.search?.trim()) {
-    const s = `%${opts.search.trim()}%`;
+    // Limpo de vírgula/parêntese/%: entra num filtro `or` do PostgREST.
+    const s = `%${opts.search.replace(/[,()%*\\]/g, " ").trim()}%`;
     q = q.or(`full_name.ilike.${s},email.ilike.${s}`);
   }
 

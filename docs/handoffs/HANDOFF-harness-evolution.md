@@ -235,6 +235,8 @@ Evidência visual: `.superpowers/evidence/org-fresca-{1-ecommerce,2-clinica,3-ma
 
 ### 1. O app inteiro transborda a 390px de largura
 
+> **Atualização 2026-12-02 — resolvido.** O `AppShell` já tem breakpoint (a tabela abaixo é o estado antigo, de 2026-07). O gate `tests/e2e/celular-cabe-na-tela.spec.ts` mede 360 e 390px e passou, agora incluindo as 12 telas do CRM (inclusive Empresas, Pessoas e Importações com o módulo `crm_b2b` ligado). Medir sempre `body.scrollWidth - documentElement.clientWidth`, nunca `documentElement.scrollWidth`: `overflow-x: clip` em `html`/`body` esconde o transbordo.
+
 `app/app/_components/AppShell.tsx:16` aplica `ml-60` (240px) **sem breakpoint**, desde `a078f83` (2026-04-28). Medido por ferramenta num `next start` do build desta sessão, logado como manager, viewport 390×844:
 
 | rota | `scrollWidth` | `innerWidth` | `marginLeft` do shell |
@@ -247,6 +249,8 @@ Evidência visual: `.superpowers/evidence/org-fresca-{1-ecommerce,2-clinica,3-ma
 Não é da feature: é **qualquer tela**. O caminho que revelou foi a correção I3 da Task 3 (rótulos aplicados num viewport só), quando o implementador foi medir no celular. O raciocínio dele para medir a SEÇÃO e não a página é preciso e vale guardar: *"medir a página reprovaria esta seção por defeito do shell, e passaria a esconder um transbordo meu quando alguém consertasse o shell"* — a seção cabe (`scrollWidth = clientWidth = 224`).
 
 ### 2. Não existe criação de FUNIL no produto
+
+> **Atualização 2026-12-02 — resolvido.** Criar funil existe: `POST /api/v1/pipelines` (manager+, o primeiro funil nasce padrão, etapas iniciais, nome único validado), botão «Novo funil» no Kanban e na lista de Funis em Etapas do funil. O texto abaixo é o estado de 2026-07.
 
 Nenhuma rota, server action ou tela insere em `crm_pipelines` — só o gatilho de seed. Depois desta feature, `is_won`/`is_lost` **passaram** a ter caminho de produto (o seletor «O que acontece nesta coluna»), então o achado B da feature anterior está fechado; o que sobra é só o funil. Como o gatilho garante **um** funil por organização, o teto real é estreito e específico: **o tenant não consegue um SEGUNDO funil** (clínica que quer separar "Consultas" de "Cirurgias", agência com dois produtos). Revelado ao escrever o brief de escopo desta feature, e reconfirmado pela prova da org fresca (1 funil, sempre "Pedidos").
 
