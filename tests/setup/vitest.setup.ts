@@ -1,5 +1,14 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+
+// Rodada de dentro de um hook do git (o pre-push roda o vitest), a suíte herda
+// GIT_DIR/GIT_INDEX_FILE, que mandam por cima do `git -C <tmp>`: os testes que
+// criam repositório descartável passavam a commitar na branch de quem roda.
+// Mesma regra de tests/unit/testes-de-shell-nao-vazam-identidade.test.ts.
+for (const v of execFileSync("git", ["rev-parse", "--local-env-vars"], { encoding: "utf8" }).split("\n")) {
+  if (v) delete process.env[v];
+}
 
 /**
  * Remove um par de aspas (simples ou duplas) que envolva o valor inteiro —

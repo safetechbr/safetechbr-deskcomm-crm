@@ -57,8 +57,11 @@ export const TAMANHO_MAXIMO_DO_AUDIO = 16 * 1024 * 1024;
 /** Os áudios aceitos — o que o WhatsApp oficial entrega e reproduz. */
 export type TipoDeAudio = "audio/ogg" | "audio/mpeg" | "audio/aac" | "audio/amr" | "audio/wav";
 
-/** Todo tipo aceito em `midias`: as imagens da #2526 e o áudio da #2833. */
-export type TipoDeMidia = TipoDeLogo | TipoDeAudio;
+/** O vídeo aceito: MP4, o contêiner que o WhatsApp entrega e reproduz. */
+export type TipoDeVideo = "video/mp4";
+
+/** Todo tipo aceito em `midias`: as imagens da #2526, o áudio da #2833 e o vídeo. */
+export type TipoDeMidia = TipoDeLogo | TipoDeAudio | TipoDeVideo;
 
 /** O que a linha guarda — e o que o compositor precisa para baixar e enviar. */
 export interface MidiaDeTemplate {
@@ -76,6 +79,7 @@ const EXTENSAO_DE: Record<TipoDeMidia, string> = {
   "audio/aac": "aac",
   "audio/amr": "amr",
   "audio/wav": "wav",
+  "video/mp4": "mp4",
 };
 
 /** A volta: a extensão do caminho decide o mime de quem lê. */
@@ -87,6 +91,7 @@ const MIME_DA_EXTENSAO: Record<string, TipoDeMidia> = {
   aac: "audio/aac",
   amr: "audio/amr",
   wav: "audio/wav",
+  mp4: "video/mp4",
 };
 
 /** As extensões que a rota pode ter gravado — fechadas, como o farejador. */
@@ -155,6 +160,19 @@ function farejarAudio(bytes: Uint8Array): TipoDeAudio | null {
   return null;
 }
 
+/** `66 74 79 70` — "ftyp" no byte 4, a caixa de abertura do ISO base media. */
+const FTYP = [0x66, 0x74, 0x79, 0x70] as const;
+
+/**
+ * Vídeo MP4 pela caixa `ftyp`. Vem DEPOIS do farejador de áudio, que recusa
+ * `ftyp` de propósito (ver `farejarAudio`): o mesmo cabeçalho é de M4A, então
+ * um M4A subido aqui é aceito e enviado como vídeo — o WhatsApp o reproduz, e
+ * distinguir pela marca (`M4A `) seria cerimônia para um caso que não quebra.
+ */
+function farejarVideo(bytes: Uint8Array): TipoDeVideo | null {
+  return comecaCom(bytes.subarray(4), FTYP) ? "video/mp4" : null;
+}
+
 /**
  * O tipo REAL da mídia que a rota vai gravar — imagem (`farejarTipo` do logo)
  * ou áudio. `null` = não é nenhum dos aceitos.
@@ -165,7 +183,7 @@ function farejarAudio(bytes: Uint8Array): TipoDeAudio | null {
  * NUNCA lê `file.type` nem a extensão do nome que o cliente mandou.
  */
 export function farejarTipoDeMidia(bytes: Uint8Array): TipoDeMidia | null {
-  return farejarLogo(bytes) ?? farejarAudio(bytes);
+  return farejarLogo(bytes) ?? farejarAudio(bytes) ?? farejarVideo(bytes);
 }
 
 /** A extensão que a rota grava no caminho para cada tipo farejado. */
@@ -175,7 +193,10 @@ export function extensaoDaMidia(tipo: TipoDeMidia): string {
 
 /** O teto de bytes que vale para o tipo já farejado. */
 export function tetoDaMidia(tipo: TipoDeMidia): number {
-  return tipo.startsWith("audio/") ? TAMANHO_MAXIMO_DO_AUDIO : TAMANHO_MAXIMO_DA_MIDIA;
+  // Vídeo usa o mesmo teto do áudio: 16 MB é também o teto de vídeo do WhatsApp oficial.
+  return tipo.startsWith("audio/") || tipo.startsWith("video/")
+    ? TAMANHO_MAXIMO_DO_AUDIO
+    : TAMANHO_MAXIMO_DA_MIDIA;
 }
 
 /** O prefixo que a rota de upload gera para um template. */

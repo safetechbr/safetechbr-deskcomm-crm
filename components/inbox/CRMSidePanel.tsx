@@ -4,6 +4,7 @@ import { CartaoDaCarteira } from "@/components/contacts/CartaoDaCarteira";
 import { RoteirosDoContato } from "@/components/contacts/RoteirosDoContato";
 import { AcoesDaConversa } from "./AcoesDaConversa";
 import { EstoqueDaConversa } from "./EstoqueDaConversa";
+import { RespostasProntasDoPainel } from "./RespostasProntasDoPainel";
 import {
   AnuncioDoContato,
   type AnuncioDeOrigem,
@@ -1081,6 +1082,8 @@ export function CRMSidePanel({
           />
         </section>
       )}
+      {/* Logo abaixo de "Atendimento": as respostas prontas preparam o Composer. */}
+      <RespostasProntasDoPainel />
       <AcoesDaConversa
         key={conversation.id}
         conversation={conversation}

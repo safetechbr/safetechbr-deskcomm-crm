@@ -111,6 +111,13 @@ export const sendMessageSchema = z
      * linha do token e o membership, no banco.
      */
     on_behalf_of_user_id: z.string().uuid().optional(),
+    /**
+     * Resposta pronta de ÁUDIO: a duração (ms) medida pela tela. Antes de o
+     * áudio sair, o canal mostra "gravando áudio…" por esse tempo — com teto de
+     * 30s aplicado no servidor (`lib/messaging/gravando.ts`). Ignorado fora de
+     * `type: "audio"`.
+     */
+    simular_gravacao_ms: z.number().int().min(0).max(600_000).optional(),
   })
   .refine(
     (d) => {
