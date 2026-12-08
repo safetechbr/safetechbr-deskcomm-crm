@@ -60,15 +60,22 @@ export async function useRecoveryCode(
   const { email, code } = parsed.data;
 
   // 1) Resolve user by email via admin API. Generic error if missing.
-  const { data: list, error: listErr } = await admin.auth.admin.listUsers({
-    page: 1,
-    perPage: 200,
-  });
-  if (listErr) {
-    await delay(200);
-    return { ok: false, error: "invalid_or_used" };
+  // `listUsers` não filtra por e-mail: varre as páginas até a vazia (mesma
+  // régua de `lib/auth/provision.ts`). Só a página 1 deixava de fora quem não
+  // estava entre as 200 primeiras contas da instalação.
+  let targetUser: { id: string } | undefined;
+  for (let pagina = 1; pagina <= 50 && !targetUser; pagina++) {
+    const { data: list, error: listErr } = await admin.auth.admin.listUsers({
+      page: pagina,
+      perPage: 200,
+    });
+    if (listErr) {
+      await delay(200);
+      return { ok: false, error: "invalid_or_used" };
+    }
+    if (list.users.length === 0) break;
+    targetUser = list.users.find((u) => u.email?.toLowerCase() === email);
   }
-  const targetUser = list.users.find((u) => u.email?.toLowerCase() === email);
   if (!targetUser) {
     await delay(200);
     return { ok: false, error: "invalid_or_used" };
