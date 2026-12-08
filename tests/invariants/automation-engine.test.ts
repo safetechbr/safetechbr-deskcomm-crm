@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { AUTOMATION_CONSUMER_KEY, runAutomationForEvent } from "@/lib/automation/engine";
 import { registerAction } from "@/lib/automation/actions";
+import "@/lib/automation/actions/condicional";
 import type { EventRow } from "@/lib/event-log/dispatcher";
 import { GOV_LEAD, GOV_ORG, seedGov, sql, lastLine } from "./gov-helpers";
 
@@ -355,6 +356,83 @@ describe("runAutomationForEvent — motor de regras (Task 8)", () => {
 
     const result = await runAutomationForEvent(fakeAdminClient(), row);
     expect(result).toEqual({ consumer_key: AUTOMATION_CONSUMER_KEY, status: "skipped", detail: "entity_kind_mismatch" });
+    expect(runsCount()).toBe(before);
+  });
+});
+
+/**
+ * O Se/Senão (spec crm-automacao-fluxos, P2) no motor de verdade, contra o
+ * Postgres do harness: a condição escolhe UM caminho, o run grava qual foi, e o
+ * outro caminho não executa nada. As ações dos caminhos são as do schema
+ * (`add_tag`), com o executor trocado por um dublê que só anota a chamada.
+ */
+describe("runAutomationForEvent — ação Se/Senão (condicional)", () => {
+  const RB_SIM = "dddddddd-2222-4000-8000-000000000001";
+  const RB_NAO = "dddddddd-2222-4000-8000-000000000002";
+  const tagsAplicadas: string[] = [];
+  registerAction({
+    type: "add_tag",
+    async execute(_ctx, config) {
+      tagsAplicadas.push(...((config.tags as string[]) ?? []));
+      return { type: "add_tag", status: "success" };
+    },
+  });
+
+  const seSenao = (valor: string) => [
+    {
+      type: "condicional",
+      config: {
+        conditions: [{ field: "lead.title", op: "eq", value: valor }],
+        entao: [{ type: "add_tag", config: { tags: ["caminho-sim"] } }],
+        senao: [{ type: "add_tag", config: { tags: ["caminho-nao"] } }],
+      },
+    },
+  ];
+
+  beforeAll(() => {
+    const titulo = lastLine(sql(`select title from public.crm_leads where id = '${GOV_LEAD}';`));
+    sql(`
+      insert into public.automation_rules (id, organization_id, name, trigger_event, conditions, actions, is_active)
+        values
+          ('${RB_SIM}', '${GOV_ORG}', 'RB sim', 'lead.reopened', '[]'::jsonb, ${sqlLiteral(seSenao(titulo))}, true),
+          ('${RB_NAO}', '${GOV_ORG}', 'RB não', 'lead.reopened', '[]'::jsonb, ${sqlLiteral(seSenao("NUNCA"))}, true)
+        on conflict do nothing;
+    `);
+  });
+
+  it("cada regra segue UM caminho, o run diz qual, e o outro caminho não executa nada", async () => {
+    tagsAplicadas.length = 0;
+    const eventId = emitRealEvent("lead.reopened", "crm_lead", GOV_LEAD);
+    const row = baseRow({ id: eventId, event_type: "lead.reopened", entity_kind: "crm_lead", entity_id: GOV_LEAD });
+
+    const result = await runAutomationForEvent(fakeAdminClient(), row);
+    expect(result).toEqual({ consumer_key: AUTOMATION_CONSUMER_KEY, status: "ok" });
+
+    // Duas regras, duas tags distintas — nunca as duas de uma mesma regra.
+    expect([...tagsAplicadas].sort()).toEqual(["caminho-nao", "caminho-sim"]);
+
+    const [sim] = runsForRule(RB_SIM) as Array<{ status: string; actions_result: Array<{ type: string; detail?: { ramo?: string } }> }>;
+    const [nao] = runsForRule(RB_NAO) as Array<{ status: string; actions_result: Array<{ type: string; detail?: { ramo?: string } }> }>;
+    expect(sim!.status).toBe("success");
+    expect(sim!.actions_result[0]).toMatchObject({ type: "condicional", detail: { ramo: "entao" } });
+    expect(nao!.status).toBe("success");
+    expect(nao!.actions_result[0]).toMatchObject({ type: "condicional", detail: { ramo: "senao" } });
+  });
+
+  it("anti-loop: evento causado por regra pula o Se/Senão sem executar nenhum caminho", async () => {
+    tagsAplicadas.length = 0;
+    const before = runsCount();
+    const row = baseRow({
+      id: "dddddddd-3333-4000-8000-000000000001",
+      event_type: "lead.reopened",
+      entity_kind: "crm_lead",
+      entity_id: GOV_LEAD,
+      metadata: { caused_by_rule: RB_SIM },
+    });
+
+    const result = await runAutomationForEvent(fakeAdminClient(), row);
+    expect(result).toEqual({ consumer_key: AUTOMATION_CONSUMER_KEY, status: "skipped", detail: "caused_by_rule" });
+    expect(tagsAplicadas).toEqual([]);
     expect(runsCount()).toBe(before);
   });
 });

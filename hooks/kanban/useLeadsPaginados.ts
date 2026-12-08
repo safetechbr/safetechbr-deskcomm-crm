@@ -73,21 +73,34 @@ type RespostaDaRota = {
  * tem de excluir o `"lista"`. A Lista se atualizar na escrita é vigiado em
  * `tests/unit/lista-se-atualiza-na-escrita.test.tsx`.
  */
-export function chaveDosLeadsPaginados(pipelineId: string | null, pagina: number) {
-  return [...chaveDoQuadro(pipelineId), "lista", pagina] as const;
+export function chaveDosLeadsPaginados(
+  pipelineId: string | null,
+  pagina: number,
+  consulta: string = "",
+) {
+  // A consulta (filtros e ordem, já em querystring) entra DEPOIS da página: a
+  // chave continua debaixo de `["board", pipelineId]` e o prefixo que a
+  // invalidação usa não muda. Sem ela na chave, trocar de filtro mostraria a
+  // página do filtro anterior vinda do cache.
+  return [...chaveDoQuadro(pipelineId), "lista", pagina, consulta] as const;
 }
 
+/**
+ * `consulta` é a querystring dos filtros e da ordem (`consultaDaApi`), sem
+ * `page` nem `per_page`: esses dois são da paginação e este hook os põe.
+ */
 export function useLeadsPaginados(
   pipelineId: string | null,
   pagina: number,
+  consulta: string = "",
   porPagina: number = LEADS_POR_PAGINA,
 ) {
   return useQuery({
-    queryKey: chaveDosLeadsPaginados(pipelineId, pagina),
+    queryKey: chaveDosLeadsPaginados(pipelineId, pagina, consulta),
     enabled: !!pipelineId,
     queryFn: async (): Promise<PaginaDeLeads> => {
       const res = await apiClient.get<RespostaDaRota>(
-        `/api/v1/pipelines/${pipelineId}/leads?page=${pagina}&per_page=${porPagina}`,
+        `/api/v1/pipelines/${pipelineId}/leads?${consulta ? `${consulta}&` : ""}page=${pagina}&per_page=${porPagina}`,
       );
       const leads = res?.data ?? [];
       const meta = res?.meta ?? {};

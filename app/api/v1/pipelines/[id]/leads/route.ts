@@ -21,12 +21,21 @@
  * faz o corte ser de verdade é o índice `idx_crm_leads_org_pipeline_position_id`
  * (migration 0739), sobre as MESMAS colunas que o `select` filtra e ordena.
  *
+ * ─── Filtros e ordem (fatia 2) ──────────────────────────────────────────────
+ *
+ * Filtros e ordem entram NA CONSULTA, antes do `range` (`lib/leads/filtros-da-lista.ts`
+ * é a régua): filtrar a página em memória faria a lista mentir ("nenhum negócio
+ * com esta etiqueta" quando existe na página 7). Sem nenhum parâmetro novo a
+ * resposta é a de sempre, e a ordem continua a do quadro (`position_in_stage`).
+ * Parâmetro inválido é 422 que NOMEIA o parâmetro, nunca ignorado em silêncio.
+ *
+ * ⚠️ CUSTO: filtro ou ordem fora da ordem do quadro lê o funil inteiro pela RLS
+ * (`fn_can_view_lead` por linha). Medido em 2026-12-02, 3.901 negócios: ~3 s.
+ * Ver `.specs/features/crm-visoes-salvas/design.md` (V2, DV5).
+ *
  * ─── O que esta fatia NÃO faz ──────────────────────────────────────────────
  *
- * Filtros combináveis e ordenação por cabeçalho (fatia 2), escolha de colunas,
- * seleção em lote e visões salvas (fatia 3). A ordem é a do quadro
- * (`position_in_stage`), a mesma que o operador já vê nas colunas — ordenar por
- * outra coluna sem a tela que a pede seria contrato sem chamador.
+ * Escolha de colunas, seleção em lote e visões salvas (fatia 3).
  *
  * ─── Isolamento ────────────────────────────────────────────────────────────
  *
@@ -41,6 +50,15 @@ import { type NextRequest } from "next/server";
 import { fail, ok } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
 import { traduzir } from "@/lib/i18n/dicionario";
+import {
+  aplicarFiltrosNaConsulta,
+  aplicarOrdemNaConsulta,
+  filtrosDaUrl,
+  ordemDaUrl,
+  SELECT_COM_ETAPA,
+  type ConsultaFiltravel,
+} from "@/lib/leads/filtros-da-lista";
+import { motivosDaCategoria } from "@/lib/leads/motivos-de-perda-do-funil";
 import { createClient } from "@/lib/supabase/server";
 import type { Lead } from "@/lib/types/leads";
 
@@ -51,6 +69,9 @@ export const LEADS_POR_PAGINA = 50;
 
 /** O teto do que a URL pode pedir. Acima disso a página é honesta, não gigante. */
 export const LEADS_POR_PAGINA_MAX = 200;
+
+/** O query builder do PostgREST, pela superfície que os filtros da Lista usam. */
+type ConsultaDaLista = ConsultaFiltravel<ConsultaDaLista>;
 
 interface RouteCtx {
   params: Promise<{ id: string }>;
@@ -95,11 +116,28 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const porPagina = porPaginaPedido(params.get("per_page"));
   const de = (pagina - 1) * porPagina;
 
+  // Filtros e ordem lidos ANTES de ir ao banco: pedido inválido não custa uma
+  // consulta, e a recusa nomeia o parâmetro.
+  const filtros = filtrosDaUrl(params);
+  if (!filtros.ok) {
+    return fail("validation_failed", t(filtros.mensagem), 422, {
+      requestId,
+      details: { parametro: filtros.parametro },
+    });
+  }
+  const ordem = ordemDaUrl(params.get("ordem"));
+  if (!ordem.ok) {
+    return fail("validation_failed", t(ordem.mensagem), 422, {
+      requestId,
+      details: { parametro: ordem.parametro },
+    });
+  }
+
   const supabase = await createClient();
 
   const { data: funil, error: funilErr } = await supabase
     .from("crm_pipelines")
-    .select("id")
+    .select("id, settings")
     .eq("id", pipelineId)
     .eq("organization_id", orgId)
     .maybeSingle();
@@ -125,25 +163,40 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   // DEPOIS de o banco filtrar e ordenar tudo, e cada linha passa por
   // `fn_can_view_lead`), que é exatamente o problema que a issue mede — 19 s num
   // funil migrado, até estourar o `statement_timeout` do papel `authenticated`.
-  const { data, error } = await supabase
+  // Os filtros e a ordem entram ANTES do `range`, que corta o que VOLTA. O
+  // desempate por `id` vem de `aplicarOrdemNaConsulta` (sem ele, dois negócios
+  // com a MESMA `position_in_stage` saem na ordem que o plano escolher, e a
+  // página 2 pode repetir um item da 1: com o desempate, a mesma URL devolve
+  // sempre as mesmas linhas).
+  // Ordem por etapa precisa do embed da posição (a coluna mora em `crm_stages`);
+  // ele é tirado da linha antes de responder, e o payload segue o de sempre.
+  const porEtapa = ordem.valor?.coluna === "etapa";
+  const base = supabase
     .from("crm_leads")
-    .select("*")
+    .select(porEtapa ? SELECT_COM_ETAPA : "*")
     .eq("pipeline_id", pipelineId)
     .eq("organization_id", orgId)
-    .neq("status", "archived")
-    .order("position_in_stage")
-    // O DESEMPATE (`.order("id")`). Sem ele, dois negócios com a MESMA
-    // `position_in_stage` — o lote que gravou a mesma posição em N linhas, ou
-    // duas etapas que compartilham a posição — saem na ordem que o plano
-    // escolher: a página 2 pode repetir um item que já veio na 1 e pular outro.
-    // Com o desempate, a mesma URL devolve sempre as mesmas linhas.
-    .order("id")
-    .range(de, de + porPagina);
+    .neq("status", "archived");
+  const filtrada = aplicarFiltrosNaConsulta(
+    base as unknown as ConsultaDaLista,
+    filtros.valor,
+    {
+      agora: new Date(),
+      motivosDaCategoria: (categoria) => motivosDaCategoria([{ settings: funil.settings }], categoria),
+    },
+  );
+  const { data, error } = await (
+    aplicarOrdemNaConsulta(filtrada, ordem.valor) as unknown as typeof base
+  ).range(de, de + porPagina);
   if (error) {
     return fail("internal_error", error.message, 500, { requestId });
   }
 
-  const linhas = (data ?? []) as Lead[];
+  const linhas = (data ?? []).map((linha) => {
+    if (!porEtapa) return linha;
+    const { etapa: _etapa, ...resto } = linha as unknown as Record<string, unknown>;
+    return resto;
+  }) as unknown as Lead[];
   // A linha extra não vai para a tela: ela existe só para dizer se há próxima.
   const hasMore = linhas.length > porPagina;
 

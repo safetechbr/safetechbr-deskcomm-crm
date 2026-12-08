@@ -22,6 +22,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ApiError } from "@/lib/api/types";
+import { logger } from "@/lib/logger";
 import type { Actor } from "@/lib/api/handlers/types";
 import { audit } from "@/lib/audit";
 import { buildLeadActivityRow, stageChangeReason } from "@/lib/leads/activity-emitter";
@@ -598,12 +599,18 @@ export async function arquivarEtapa(
       .eq("organization_id", deps.organizationId)
       .eq("stage_id", stageId);
     if (error) {
-      // O texto do Postgres vai em `details`, não colado na frase: a mensagem é
-      // o que a tela mostra ao dono da clínica.
+      // A frase é o que a tela mostra ao dono da clínica; o texto do Postgres
+      // fica no log com o requestId e nunca vai ao cliente. Código próprio porque
+      // `fail()` troca a mensagem de todo `internal_error` pela genérica.
+      logger.error("[etapas] falha ao mover negócios", {
+        request_id: deps.requestId,
+        stage_id: stageId,
+        erro: error.message,
+      });
       throw new ApiError(
         500,
-        "internal_error",
-        { erro: error.message },
+        "stage_move_failed",
+        undefined,
         deps.requestId,
         `Não consegui mover os negócios de «${alvo.name}». A etapa continua no quadro — tente de novo.`,
       );

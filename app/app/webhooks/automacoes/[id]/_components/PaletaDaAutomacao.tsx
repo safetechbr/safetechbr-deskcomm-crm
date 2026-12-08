@@ -6,14 +6,16 @@ import { cn } from "@/lib/utils";
 import { useT } from "@/hooks/i18n/useT";
 import { ACTION_LABELS, type ActionType } from "@/app/app/webhooks/_components/labels";
 
-import { ACOES_DA_PALETA, VISUAL_DAS_CONDICOES, VISUAL_DA_ACAO, type VisualDaCaixa } from "./visual";
+import { ACOES_DA_PALETA, VISUAL_DAS_CONDICOES, VISUAL_DA_ACAO, VISUAL_DO_SE_SENAO, type VisualDaCaixa } from "./visual";
 
 export const DND_DA_AUTOMACAO = "application/x-automacao-caixa";
-export type ItemDaPaleta = ActionType | "condicoes";
+export type ItemDaPaleta = ActionType | "condicoes" | "se_senao";
 
 interface Props {
   evento: string;
   temCondicoes: boolean;
+  /** O Se/Senão é um por automação: com ele no desenho, o item da paleta trava. */
+  temSeSenao?: boolean;
   onAdd: (tipo: ItemDaPaleta) => void;
   variant?: "desktop" | "mobile";
 }
@@ -24,7 +26,7 @@ interface Props {
  * mesma trava: nos gatilhos de encerramento e responsável, mover o lead e
  * atribuir responsável ficam desabilitados (fechariam laço, #1528).
  */
-export function PaletaDaAutomacao({ evento, temCondicoes, onAdd, variant = "desktop" }: Props) {
+export function PaletaDaAutomacao({ evento, temCondicoes, temSeSenao = false, onAdd, variant = "desktop" }: Props) {
   const t = useT();
   const mobile = variant === "mobile";
   const item = (tipo: ItemDaPaleta, visual: VisualDaCaixa, titulo: string, travado: string | null) => {
@@ -76,6 +78,13 @@ export function PaletaDaAutomacao({ evento, temCondicoes, onAdd, variant = "desk
           t(ACTION_LABELS[tipo]),
           acoesQueFechamLaco(evento, [{ type: tipo }]).length > 0 ? t(MENSAGEM_DO_LACO_DE_LEAD) : null,
         ),
+      )}
+      <h2 className="px-1 pb-1 pt-3 text-xs font-medium uppercase tracking-wide text-text-muted">{t("Desvio")}</h2>
+      {item(
+        "se_senao",
+        VISUAL_DO_SE_SENAO,
+        t("Se / Senão"),
+        temSeSenao ? t("A automação tem um Se/Senão só, e ele já está no desenho.") : null,
       )}
       <p className="px-1 pt-3 text-xs text-text-muted">
         {t("Clique para pôr logo depois da caixa selecionada. Arraste para soltar onde quiser e ligar à mão.")}

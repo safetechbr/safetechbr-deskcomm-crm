@@ -363,6 +363,7 @@ describe("o adaptador FILTRA POR CONJUNTO — `in`", () => {
 describe("o que NÃO está implementado estoura", () => {
   it("método ausente lança em vez de devolver vazio — vazio silencioso é teste verde medindo nada", () => {
     expect(() => db.from("crm_pipelines").delete()).toThrow(/não está implementado/);
-    expect(() => db.from("crm_pipelines").select("id").neq("id", "x")).toThrow(/não está implementado/);
+    // `neq` deixou de servir de exemplo: o ingest do Zernio o usa e ele ganhou implementação.
+    expect(() => db.from("crm_pipelines").select("id").not("id", "like", "x")).toThrow(/não está implementado/);
   });
 });

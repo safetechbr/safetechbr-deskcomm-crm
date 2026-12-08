@@ -1437,6 +1437,11 @@ export const AUDIT_ACTIONS = [
   "renave.conexao_testada",
   "renave.veiculo_enviado",
   "renave.situacao_mudou",
+  // Visões salvas da Lista do funil (pessoais). O metadata leva id do funil e nome;
+  // a definição (filtros) não entra: pode citar etiqueta e texto de busca.
+  "saved_view.created",
+  "saved_view.updated",
+  "saved_view.deleted",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */

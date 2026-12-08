@@ -386,13 +386,15 @@ describe("0686 · a mensagem do vendedor é atividade do negócio", () => {
 
   it("(10) envio de OUTRA organização não atravessa o tenant, mesmo apontando para o MESMO contato", () => {
     // Bancada adversarial: a linha de `messages` nasce na organização B e aponta
-    // para o CONTATO e a conversa da organização A (as FKs permitem; nenhuma
-    // constraint promete coerência de tenant na linha). O contato casa, a
-    // organização não: se o `update` do gatilho perdesse
-    // `l.organization_id = new.organization_id`, o negócio de A seria carimbado
-    // por um envio de B — a escrita cross-tenant que este repo persegue.
-    const outra = medir({ sentVia: "user", direction: "outbound", organizacaoDeOutra: true });
-    conferir(outra, []);
+    // para o CONTATO e a conversa da organização A. Até a migration 9703 as FKs
+    // permitiam, e a defesa era só o `l.organization_id = new.organization_id` do
+    // gatilho. Desde a 9703 a chave composta `messages_contato_da_mesma_org_fkey`
+    // recusa a linha antes de o gatilho rodar: o envio de B nem existe para
+    // carimbar o negócio de A. O teste agora cobra a recusa; se a chave sumir, ele
+    // reprova em vez de passar calado.
+    expect(() => medir({ sentVia: "user", direction: "outbound", organizacaoDeOutra: true })).toThrow(
+      /messages_contato_da_mesma_org_fkey/,
+    );
 
     // A mesma bancada com o envio de A continua carimbando: a sonda acima é
     // viva, o que ela mede não é "o gatilho não funciona neste arquivo".

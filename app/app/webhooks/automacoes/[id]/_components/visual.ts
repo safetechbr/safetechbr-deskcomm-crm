@@ -6,6 +6,7 @@ import {
   EnvelopeSimple,
   FlowArrow,
   Funnel,
+  GitBranch,
   Kanban,
   ListChecks,
   PaperPlaneTilt,
@@ -45,6 +46,9 @@ export const VISUAL_DAS_CONDICOES: VisualDaCaixa = { icon: Funnel, paleta: "Cond
 /** O passo que hoje só nasce pela API: aparece, mas não está na paleta. */
 export const VISUAL_DA_IA: VisualDaCaixa = { icon: Brain, paleta: "A IA decide", ...ACCENT_SOLIDO };
 
+/** O desvio Sim/Não: não é uma ação do `ActionType`, é a ação `condicional`. */
+export const VISUAL_DO_SE_SENAO: VisualDaCaixa = { icon: GitBranch, paleta: "Se / Senão", ...INFO };
+
 export const VISUAL_DA_ACAO: Record<ActionType, VisualDaCaixa> = {
   create_or_move_lead: { icon: Kanban, paleta: "Criar/mover lead", ...INFO },
   send_whatsapp_message: { icon: PaperPlaneTilt, paleta: "Mensagem no WhatsApp", ...SUCESSO },
@@ -69,5 +73,6 @@ export const ACOES_DA_PALETA = Object.keys(ACTION_LABELS) as ActionType[];
 
 export function visualDaAcao(tipo: string): VisualDaCaixa {
   if (tipo === "ai_decide") return VISUAL_DA_IA;
+  if (tipo === "condicional") return VISUAL_DO_SE_SENAO;
   return VISUAL_DA_ACAO[tipo as ActionType] ?? { icon: Play, paleta: tipo, ...AVISO };
 }

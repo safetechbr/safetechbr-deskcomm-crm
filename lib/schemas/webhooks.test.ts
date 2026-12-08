@@ -300,3 +300,70 @@ describe("assign_owner: atendente fixo ou rodízio", () => {
     expect(patch.success).toBe(false);
   });
 });
+
+describe("ação Se/Senão (condicional)", () => {
+  const tag = (t: string) => ({ type: "add_tag", config: { tags: [t] } });
+  const se = (over: Record<string, unknown> = {}) => ({
+    type: "condicional",
+    config: {
+      conditions: [{ field: "lead.stage_id", op: "eq", value: UUID }],
+      entao: [tag("a")],
+      senao: [tag("b")],
+      ...over,
+    },
+  });
+  const regra = (actions: unknown[], trigger_event = "lead.stage_changed") => ({
+    name: "R",
+    trigger_event,
+    conditions: [],
+    actions,
+  });
+  const falha = (r: { success: boolean; error?: { issues: { message: string }[] } }) =>
+    r.success ? [] : r.error!.issues.map((i) => i.message);
+
+  it("aceita um Se/Senão com os dois caminhos", () => {
+    expect(createAutomationRuleSchema.safeParse(regra([se()])).success).toBe(true);
+  });
+
+  it("recusa caminho vazio, nos dois lados", () => {
+    expect(createAutomationRuleSchema.safeParse(regra([se({ entao: [] })])).success).toBe(false);
+    expect(createAutomationRuleSchema.safeParse(regra([se({ senao: [] })])).success).toBe(false);
+  });
+
+  it("recusa Se/Senão dentro de Se/Senão e ai_decide dentro do caminho", () => {
+    expect(createAutomationRuleSchema.safeParse(regra([se({ entao: [se()] })])).success).toBe(false);
+    const ia = {
+      type: "ai_decide",
+      config: { custo_de_token: true, instrucao: "x", opcoes: [] },
+    };
+    expect(createAutomationRuleSchema.safeParse(regra([se({ senao: [ia] })])).success).toBe(false);
+  });
+
+  it("aceita no máximo um Se/Senão por regra", () => {
+    const r = createAutomationRuleSchema.safeParse(regra([se(), se()]));
+    expect(falha(r)).toContain("Uma automação tem no máximo um Se/Senão. Para mais caminhos, crie outra automação.");
+  });
+
+  it("conta as ações dos dois caminhos no teto de 10", () => {
+    const seis = Array.from({ length: 6 }, (_, i) => tag(`t${i}`));
+    const r = createAutomationRuleSchema.safeParse(regra([se({ entao: seis, senao: seis })]));
+    expect(falha(r)).toContain("Uma automação tem no máximo 10 ações, contando as dos dois caminhos do Se/Senão.");
+  });
+
+  it("o veto de laço desce nos caminhos (assign_owner dentro do senão em lead.assigned)", () => {
+    const owner = { type: "assign_owner", config: { user_id: UUID } };
+    const r = createAutomationRuleSchema.safeParse(regra([se({ senao: [owner] })], "lead.assigned"));
+    expect(r.success).toBe(false);
+    expect(createAutomationRuleSchema.safeParse(regra([se()], "lead.assigned")).success).toBe(true);
+  });
+
+  it("recusa rodízio dentro de um caminho", () => {
+    const rodizio = { type: "assign_owner", config: { modo: "rodizio", fila: [{ user_id: UUID, pausado: false }] } };
+    expect(createAutomationRuleSchema.safeParse(regra([se({ entao: [rodizio] })])).success).toBe(false);
+  });
+
+  it("o PATCH também aceita e confere o Se/Senão", () => {
+    expect(updateAutomationRuleSchema.safeParse({ actions: [se()] }).success).toBe(true);
+    expect(updateAutomationRuleSchema.safeParse({ actions: [se({ entao: [] })] }).success).toBe(false);
+  });
+});

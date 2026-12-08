@@ -7611,6 +7611,55 @@ export type Database = {
           },
         ];
       };
+      crm_saved_views: {
+        Row: {
+          created_at: string;
+          definition: NonNullable<Json>;
+          id: string;
+          name: string;
+          organization_id: string;
+          owner_user_id: string;
+          pipeline_id: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          definition: NonNullable<Json>;
+          id?: string;
+          name: string;
+          organization_id: string;
+          owner_user_id: string;
+          pipeline_id: string;
+          updated_at?: string;
+        };
+        Update: {
+          created_at?: string;
+          definition?: NonNullable<Json>;
+          id?: string;
+          name?: string;
+          organization_id?: string;
+          owner_user_id?: string;
+          pipeline_id?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "crm_saved_views_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "crm_saved_views_pipeline_id_fkey";
+            columns: ["pipeline_id"];
+            isOneToOne: false;
+            referencedRelation: "crm_pipelines";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       crm_stages: {
         Row: {
           agent_stage_hint: string | null;
