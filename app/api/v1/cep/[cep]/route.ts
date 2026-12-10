@@ -32,7 +32,15 @@ export async function GET(
   if (!auth.ok) return auth.response;
 
   const { cep: bruto } = await ctx.params;
-  const cep = normalizarCep(decodeURIComponent(bruto));
+  // `decodeURIComponent` LANÇA com `%` malformado (ex.: `%E0%A4%A`): sem o
+  // try/catch o pedido inválido virava 500 em vez do 422 documentado acima.
+  let texto: string;
+  try {
+    texto = decodeURIComponent(bruto);
+  } catch {
+    return fail("validation_failed", "O CEP precisa ter 8 dígitos.", 422, { requestId });
+  }
+  const cep = normalizarCep(texto);
   if (!cep) return fail("validation_failed", "O CEP precisa ter 8 dígitos.", 422, { requestId });
 
   const limite = await checkRateLimit(`cep:${auth.org.orgId}`, LIMITE_POR_MINUTO, 60);

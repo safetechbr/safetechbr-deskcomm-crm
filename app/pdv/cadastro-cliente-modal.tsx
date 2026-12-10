@@ -214,6 +214,7 @@ function Formulario({
   const [cepAviso, setCepAviso] = React.useState<string | null>(null);
   const [buscandoCep, setBuscandoCep] = React.useState(false);
   const ultimoCep = React.useRef<string | null>(null);
+  const cepRef = React.useRef<HTMLInputElement>(null);
   const porCep = React.useRef<Partial<Record<"endereco" | "bairro" | "cidade" | "uf", string>>>({});
 
   async function aoDigitarCep(bruto: string) {
@@ -230,6 +231,19 @@ function Formulario({
     ultimoCep.current = digitos;
     setBuscandoCep(true);
     setCepAviso(null);
+    // CEP novo = endereço novo. O que o CEP ANTERIOR preencheu e ninguém mexeu
+    // sai agora: se o CEP novo não existir, falhar ou vier sem rua, o endereço
+    // velho não pode ficar ao lado de um CEP que não combina com ele. O que a
+    // pessoa digitou (valor diferente do que veio do provedor) nunca é tocado.
+    const doCepAnterior = porCep.current;
+    porCep.current = {};
+    setC((x) => {
+      const proximo = { ...x };
+      for (const k of ["endereco", "bairro", "cidade", "uf"] as const) {
+        if (doCepAnterior[k] && x[k] === doCepAnterior[k]) proximo[k] = "";
+      }
+      return proximo;
+    });
     try {
       const res = await apiClient.get<{ data: EnderecoDoCep }>(`/api/v1/cep/${digitos}`);
       if (ultimoCep.current !== digitos) return; // a pessoa já trocou o CEP
@@ -245,8 +259,22 @@ function Formulario({
         }
         return proximo;
       });
-      // O que falta é o número: leva o cursor para lá.
-      requestAnimationFrame(() => acharCampo(document, "cliente.numero")?.focus());
+      // Leva o cursor ao que falta (rua, se o CEP veio sem ela; senão o número)
+      // — mas SÓ se a pessoa ainda está no campo do CEP. A resposta é assíncrona:
+      // quem já seguiu para outro campo não pode ter o cursor roubado no meio
+      // da digitação. O destino sai dos DADOS (a rua ficará vazia?) e não do
+      // DOM: no quadro seguinte o React ainda pode não ter pintado os valores.
+      // A busca do campo é limitada ao diálogo do cadastro.
+      const ruaAtual = (c.endereco ?? "").trim();
+      const ruaFicaVazia =
+        !achado.endereco && (ruaAtual === "" || ruaAtual === doCepAnterior.endereco);
+      const alvo = ruaFicaVazia ? "cliente.endereco" : "cliente.numero";
+      requestAnimationFrame(() => {
+        const cepEl = cepRef.current;
+        if (!cepEl || cepEl.ownerDocument.activeElement !== cepEl) return;
+        const raiz: ParentNode = cepEl.closest('[role="dialog"]') ?? cepEl.ownerDocument;
+        raiz.querySelector<HTMLInputElement>(`[data-campo="${alvo}"]`)?.focus();
+      });
     } catch (e) {
       if (ultimoCep.current !== digitos) return;
       const naoExiste = (e as { code?: string } | null)?.code === "cep_not_found";
@@ -599,6 +627,7 @@ function Formulario({
               <label className="block">
                 <Rotulo texto={t("CEP")} obrigatorio />
                 <input
+                  ref={cepRef}
                   value={c.cep ?? ""}
                   data-campo="cliente.cep"
                   inputMode="numeric"
