@@ -27,6 +27,8 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
+import { mascararCep } from "@/lib/enderecos/mascara-cep";
+import type { EnderecoDoCep } from "@/lib/enderecos/consulta-cep";
 import {
   corpoDoContato,
   validarCadastroDeCliente,
@@ -205,6 +207,58 @@ function Formulario({
 
   const set = (campo: keyof ClienteDaNegociacao, valor: string) =>
     setC((x) => ({ ...x, [campo]: valor }));
+
+  // ─── CEP → endereço ───────────────────────────────────────────────────────
+  // Só o que o CEP preencheu pode ser trocado por outro CEP; o que a pessoa
+  // digitou nunca é sobrescrito. `porCep` guarda o valor que veio do provedor.
+  const [cepAviso, setCepAviso] = React.useState<string | null>(null);
+  const [buscandoCep, setBuscandoCep] = React.useState(false);
+  const ultimoCep = React.useRef<string | null>(null);
+  const porCep = React.useRef<Partial<Record<"endereco" | "bairro" | "cidade" | "uf", string>>>({});
+
+  async function aoDigitarCep(bruto: string) {
+    const cep = mascararCep(bruto);
+    set("cep", cep);
+    const digitos = cep.replace(/\D/g, "");
+    if (digitos.length !== 8) {
+      ultimoCep.current = null;
+      setBuscandoCep(false);
+      setCepAviso(null);
+      return;
+    }
+    if (ultimoCep.current === digitos) return;
+    ultimoCep.current = digitos;
+    setBuscandoCep(true);
+    setCepAviso(null);
+    try {
+      const res = await apiClient.get<{ data: EnderecoDoCep }>(`/api/v1/cep/${digitos}`);
+      if (ultimoCep.current !== digitos) return; // a pessoa já trocou o CEP
+      const achado = res.data;
+      setC((x) => {
+        const proximo = { ...x };
+        for (const k of ["endereco", "bairro", "cidade", "uf"] as const) {
+          const atual = (x[k] ?? "").trim();
+          if ((atual === "" || atual === porCep.current[k]) && achado[k]) {
+            proximo[k] = achado[k];
+            porCep.current[k] = achado[k];
+          }
+        }
+        return proximo;
+      });
+      // O que falta é o número: leva o cursor para lá.
+      requestAnimationFrame(() => acharCampo(document, "cliente.numero")?.focus());
+    } catch (e) {
+      if (ultimoCep.current !== digitos) return;
+      const naoExiste = (e as { code?: string } | null)?.code === "cep_not_found";
+      setCepAviso(
+        naoExiste
+          ? t("CEP não encontrado. Confira ou preencha o endereço à mão.")
+          : t("Não deu para buscar o CEP agora. Preencha o endereço à mão."),
+      );
+    } finally {
+      if (ultimoCep.current === digitos) setBuscandoCep(false);
+    }
+  }
   const erros = validarCadastroDeCliente(c);
   // O contrato qualifica pessoa física com nacionalidade, estado civil, profissão e RG;
   // pessoa jurídica é qualificada pelo CNPJ. O asterisco marca o que o contrato exige,
@@ -547,9 +601,23 @@ function Formulario({
                 <input
                   value={c.cep ?? ""}
                   data-campo="cliente.cep"
-                  onChange={(e) => set("cep", e.target.value)}
+                  inputMode="numeric"
+                  autoComplete="postal-code"
+                  placeholder="00000-000"
+                  onChange={(e) => void aoDigitarCep(e.target.value)}
                   className={CAMPO}
+                  data-testid="pdv-novo-cliente-cep"
                 />
+                {buscandoCep ? (
+                  <span className="mt-1 block text-xs text-muted-foreground" role="status">
+                    {t("Buscando endereço…")}
+                  </span>
+                ) : null}
+                {cepAviso ? (
+                  <span className="mt-1 block text-xs text-muted-foreground" role="status">
+                    {cepAviso}
+                  </span>
+                ) : null}
               </label>
               <label className="col-span-2 block">
                 <Rotulo texto={t("Rua")} obrigatorio />

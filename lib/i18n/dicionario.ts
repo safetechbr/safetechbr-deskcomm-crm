@@ -14495,6 +14495,13 @@ export const DICIONARIO: Traducoes = {
   "Pergunte ao acervo…": { es: "Pregunta al acervo…" },
   "Perguntar ao acervo": { es: "Preguntar al acervo" },
   "Buscando…": { es: "Buscando…" },
+  "Buscando endereço…": { es: "Buscando dirección…" },
+  "CEP não encontrado. Confira ou preencha o endereço à mão.": {
+    es: "CEP no encontrado. Revísalo o completa la dirección a mano.",
+  },
+  "Não deu para buscar o CEP agora. Preencha o endereço à mão.": {
+    es: "No se pudo buscar el CEP ahora. Completa la dirección a mano.",
+  },
   "Semelhança com a pergunta": { es: "Similitud con la pregunta" },
   // Evolução (#1877): a busca da equipe tem série própria, fora dos números do agente.
   "Consultas da equipe ao acervo": { es: "Consultas del equipo al acervo" },
