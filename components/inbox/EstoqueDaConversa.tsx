@@ -11,7 +11,8 @@ import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useBlocoRecolhivel } from "@/hooks/inbox/useBlocoRecolhivel";
-import { CaretDown, CaretRight } from "@/lib/ui/icons";
+import { CaretDown, CaretRight, ImageSquare } from "@/lib/ui/icons";
+import { SeletorDeMidiasDoVeiculo, type EscolhaDeMidias } from "@/components/inbox/SeletorDeMidiasDoVeiculo";
 import { useEnvioDeVeiculo } from "@/hooks/inbox/useEnvioDeVeiculo";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
@@ -130,7 +131,10 @@ function CorpoDoEstoque({ conversationId }: { conversationId: string }) {
   const [comVideo, setComVideo] = useState(false);
   const [enviando, setEnviando] = useState<string | null>(null);
   // Ficha em revisão: o atendente confere/edita o texto antes de sair.
-  const [revisao, setRevisao] = useState<{ veiculo: Veiculo; texto: string } | null>(null);
+  // `selecao` existe quando a ficha vem junto de fotos ESCOLHIDAS no seletor.
+  const [revisao, setRevisao] = useState<{ veiculo: Veiculo; texto: string; selecao?: EscolhaDeMidias } | null>(null);
+  // Veículo cujas fotos e vídeo estão sendo escolhidos (janela do seletor).
+  const [escolhendo, setEscolhendo] = useState<VeiculoComCapa | null>(null);
 
   const lista = useQuery({
     queryKey: ["veiculos", "central", org?.orgId],
@@ -171,9 +175,42 @@ function CorpoDoEstoque({ conversationId }: { conversationId: string }) {
     }
   }
 
-  function enviar(v: Veiculo, texto?: string) {
+  /** Do seletor: sem ficha sai direto; com ficha, o texto passa pela conferência antes. */
+  async function aoEnviarEscolha(v: VeiculoComCapa, escolha: EscolhaDeMidias) {
+    if (bloqueioDoVeiculo(v.status, v.reserva, usuario.id)) return;
+    if (!escolha.comFicha) {
+      enviar(v, undefined, escolha);
+      setEscolhendo(null);
+      return;
+    }
+    setEnviando(v.id);
+    try {
+      const r = await apiClient.post<{ data: Preparado }>(
+        `/api/v1/veiculos/${v.id}/preparar-envio`,
+        { conversation_id: conversationId, modo: "completo", previa: true },
+      );
+      setRevisao({ veiculo: v, texto: r.data.itens[0]?.body ?? "", selecao: escolha });
+      setEscolhendo(null);
+    } catch (e) {
+      showApiError(e);
+    } finally {
+      setEnviando(null);
+    }
+  }
+
+  function enviar(v: Veiculo, texto?: string, selecao?: EscolhaDeMidias) {
     // Captura o destino e as opções antes de liberar a janela para o próximo uso.
-    envio.iniciar({ veiculo: v, modo, comVideo, texto });
+    envio.iniciar(
+      selecao
+        ? {
+            veiculo: v,
+            modo: selecao.comFicha ? "completo" : "fotos",
+            comVideo: selecao.video,
+            fotos: selecao.fotos,
+            texto,
+          }
+        : { veiculo: v, modo, comVideo, texto },
+    );
     setRevisao(null);
   }
 
@@ -188,20 +225,25 @@ function CorpoDoEstoque({ conversationId }: { conversationId: string }) {
   return (
     <>
       <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-center gap-1.5 text-xs">
-          {MODOS.map((m) => (
-            <Button
-              key={m.id}
-              type="button"
-              size="sm"
-              variant={modo === m.id ? "default" : "outline"}
-              aria-pressed={modo === m.id}
-              onClick={() => setModo(m.id)}
-            >
-              {t(m.rotulo)}
-            </Button>
-          ))}
-          <label className="flex items-center gap-1">
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+            {t("O que enviar")}
+          </span>
+          <div className="grid grid-cols-2 gap-1.5 text-xs" role="group" aria-label={t("O que enviar")}>
+            {MODOS.map((m) => (
+              <Button
+                key={m.id}
+                type="button"
+                size="sm"
+                variant={modo === m.id ? "default" : "outline"}
+                aria-pressed={modo === m.id}
+                onClick={() => setModo(m.id)}
+              >
+                {t(m.rotulo)}
+              </Button>
+            ))}
+          </div>
+          <label className="flex items-center gap-1.5 text-xs">
             <input
               type="checkbox"
               checked={comVideo}
@@ -240,9 +282,10 @@ function CorpoDoEstoque({ conversationId }: { conversationId: string }) {
                   </div>
                 )}
                 <div className="min-w-0 flex-1">
-                  <div className="truncate font-medium">{tituloDoVeiculo(v)}</div>
+                  <div className="line-clamp-2 font-medium leading-tight" title={tituloDoVeiculo(v)}>{tituloDoVeiculo(v)}</div>
                   <div className="text-xs text-muted-foreground">
                     {formatarPreco(v.preco_cents, v.moeda)} · {v.fotos.length} {t("foto(s)")}
+                    {v.video ? ` · ${t("com vídeo")}` : ""}
                   </div>
                 </div>
               </div>
@@ -255,23 +298,46 @@ function CorpoDoEstoque({ conversationId }: { conversationId: string }) {
                     <Button size="sm" variant="ghost" disabled={salvandoReserva} onClick={() => void liberar(v)}>{t("Liberar reserva")}</Button>
                   ) : <p>{t("Envio de fotos, vídeo e ficha bloqueado durante a reserva.")}</p>}
                 </div>
-              ) : v.status === "disponivel" && roleAtLeast(org?.role, "agent") ? (
-                <Button size="sm" variant="outline" disabled={salvandoReserva} onClick={() => { setReservando(v); setHoras(24); setVisita(""); }}>{t("Reservar para visita")}</Button>
               ) : v.status !== "disponivel" ? <p className="text-xs text-muted-foreground">{t("Indisponível no estoque")}</p> : null}
-              <Button
-                size="sm"
-                variant="outline"
-                className="w-full"
-                title={bloqueioDoVeiculo(v.status, v.reserva, usuario.id) ?? undefined}
-                disabled={enviando !== null || envio.pendentes.some(p => p.veiculoId === v.id) || !!bloqueioDoVeiculo(v.status, v.reserva, usuario.id)}
-                onClick={() => void aoClicarEnviar(v)}
-              >
-                {enviando === v.id ? t("Preparando…") : envio.pendentes.some(p => p.veiculoId === v.id) ? t("Enviando…") : t("Enviar")}
-              </Button>
+              <div className="flex gap-1.5">
+                <Button
+                  size="sm"
+                  variant="default"
+                  className="flex-1"
+                  title={bloqueioDoVeiculo(v.status, v.reserva, usuario.id) ?? undefined}
+                  disabled={enviando !== null || envio.pendentes.some(p => p.veiculoId === v.id) || !!bloqueioDoVeiculo(v.status, v.reserva, usuario.id)}
+                  onClick={() => void aoClicarEnviar(v)}
+                >
+                  {enviando === v.id ? t("Preparando…") : envio.pendentes.some(p => p.veiculoId === v.id) ? t("Enviando…") : t("Enviar")}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="gap-1"
+                  title={bloqueioDoVeiculo(v.status, v.reserva, usuario.id) ?? (v.fotos.length === 0 && !v.video ? t("Sem fotos nem vídeo cadastrados") : t("Marcar quais fotos e vídeo enviar"))}
+                  disabled={enviando !== null || envio.pendentes.some(p => p.veiculoId === v.id) || !!bloqueioDoVeiculo(v.status, v.reserva, usuario.id) || (v.fotos.length === 0 && !v.video)}
+                  onClick={() => setEscolhendo(v)}
+                >
+                  <ImageSquare size={16} aria-hidden />
+                  {t("Fotos e vídeo")}
+                </Button>
+              </div>
+              {!reservaAtiva(v.reserva) && v.status === "disponivel" && roleAtLeast(org?.role, "agent") ? (
+                <Button size="sm" variant="ghost" className="h-7 self-start px-2 text-xs text-muted-foreground" disabled={salvandoReserva} onClick={() => { setReservando(v); setHoras(24); setVisita(""); }}>{t("Reservar para visita")}</Button>
+              ) : null}
             </li>
           ))}
         </ul>
       </div>
+      {escolhendo ? (
+        <SeletorDeMidiasDoVeiculo
+          veiculo={escolhendo}
+          videoMarcadoDeInicio={comVideo}
+          enviando={enviando === escolhendo.id}
+          onFechar={() => setEscolhendo(null)}
+          onEnviar={(escolha) => void aoEnviarEscolha(escolhendo, escolha)}
+        />
+      ) : null}
       {reservando ? (
         <Dialog open onOpenChange={(aberto) => !aberto && !salvandoReserva && setReservando(null)}>
           <DialogContent>
@@ -316,7 +382,7 @@ function CorpoDoEstoque({ conversationId }: { conversationId: string }) {
               <Button
                 size="sm"
                 disabled={envioBloqueado}
-                onClick={() => void enviar(revisao.veiculo, revisao.texto.trim())}
+                onClick={() => void enviar(revisao.veiculo, revisao.texto.trim(), revisao.selecao)}
               >
                 {enviando ? t("Enviando…") : t("Enviar")}
               </Button>

@@ -183,6 +183,22 @@ export const DICIONARIO: Traducoes = {
   "Mostrar estoque": { es: "Mostrar inventario" },
   "Recolher estoque": { es: "Contraer inventario" },
   "Ver estoque": { es: "Ver inventario" },
+  "O que enviar": { es: "Qué enviar" },
+  "Fotos e vídeo": { es: "Fotos y video" },
+  "Escolher fotos e vídeo": { es: "Elegir fotos y video" },
+  "Marcar quais fotos e vídeo enviar": { es: "Marcar qué fotos y video enviar" },
+  "Sem fotos nem vídeo cadastrados": { es: "Sin fotos ni video registrados" },
+  "Não foi possível carregar as fotos e o vídeo.": { es: "No se pudieron cargar las fotos y el video." },
+  "Este veículo ainda não tem fotos nem vídeo cadastrados.": {
+    es: "Este vehículo aún no tiene fotos ni video registrados.",
+  },
+  "Marcar todos": { es: "Marcar todos" },
+  Foto: { es: "Foto" },
+  Capa: { es: "Portada" },
+  "Enviar também a ficha (texto), depois das fotos": {
+    es: "Enviar también la ficha (texto), después de las fotos",
+  },
+  "Conferir e enviar": { es: "Revisar y enviar" },
   "Os veículos da loja, com fotos e ficha, prontos para enviar ao cliente no atendimento.": {
     es: "Los vehículos de la tienda, con fotos y ficha, listos para enviar al cliente en la atención.",
   },

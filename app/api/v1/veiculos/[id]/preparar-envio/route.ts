@@ -29,6 +29,7 @@ import {
   BUCKET_DO_VIDEO_DE_VEICULO,
   COLUNAS_DO_VEICULO,
   fichaDoVeiculo,
+  fotosParaEnviar,
   mimeDoArquivoDeVeiculo,
   tituloDoVeiculo,
   type Veiculo,
@@ -40,6 +41,12 @@ const corpoSchema = z.object({
   conversation_id: z.string().uuid(),
   modo: z.enum(["completo", "fotos", "ficha", "preco"]).default("completo"),
   com_video: z.boolean().default(false),
+  /**
+   * Fotos ESCOLHIDAS pelo atendente (caminhos do Storage, como em `veiculos.fotos`).
+   * Ausente = todas, como sempre. Presente = só estas — `[]` quer dizer nenhuma foto
+   * (só o vídeo, por exemplo). Só vale o que pertence a este veículo.
+   */
+  fotos: z.array(z.string().max(300)).max(15).optional(),
   /** Só devolve o texto da ficha (para o atendente conferir/editar); não copia mídia. */
   previa: z.boolean().default(false),
   /** Ficha já revisada pelo atendente: substitui o texto padrão. */
@@ -75,7 +82,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   const parsed = corpoSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return fail("validation_failed", t("Dados inválidos."), 422, { requestId });
-  const { conversation_id: conversaId, modo, com_video: comVideo, previa, texto } = parsed.data;
+  const { conversation_id: conversaId, modo, com_video: comVideo, previa, texto, fotos: escolhidas } = parsed.data;
 
   const supabase = await createClient();
   const [{ data: v }, { data: conversa }] = await Promise.all([
@@ -103,7 +110,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (modo === "ficha" || modo === "preco") {
     itens.push({ type: "text", body: ficha });
   } else {
-    const deste = (veiculo.fotos ?? []).filter((c) => arquivoPertenceAoVeiculo(c, orgId, id));
+    // A ordem é a da tela (a do veículo), nunca a da lista recebida; caminho que
+    // não é deste veículo some — o cliente não consegue pedir arquivo de outro.
+    const deste = fotosParaEnviar(veiculo.fotos, orgId, id, escolhidas);
     const fotos: ItemDeEnvio[] = [];
     for (const origem of deste) {
       const destino = `${orgId}/${conversaId}/veiculo-${origem.split("/").pop()}`;
