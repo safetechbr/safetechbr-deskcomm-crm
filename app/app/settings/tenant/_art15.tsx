@@ -98,8 +98,8 @@ export function Art15Form({
   }
 
   return (
-    <form onSubmit={salvar} className="max-w-2xl" data-testid="form-art15">
-      <Card className="space-y-4 p-6">
+    <form onSubmit={salvar} className="w-full" data-testid="form-art15">
+      <Card className="space-y-4 p-4 sm:p-6">
         <div>
           <h2 className="text-sm font-semibold">{t("Alíneas do art. 15.º do RGPD")}</h2>
           <p className="text-xs text-muted-foreground">

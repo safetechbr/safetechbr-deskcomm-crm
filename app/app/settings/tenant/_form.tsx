@@ -99,9 +99,12 @@ export function TenantForm({ initial, onSave, onSaved }: Props) {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="max-w-2xl">
-      <Card className="space-y-4 p-6">
-        <div className="grid grid-cols-2 gap-4">
+    // `@container`: as colunas respondem à LARGURA DO FORMULÁRIO (que cresce até o `max-w-7xl` da página),
+    // não à da janela — a barra lateral do app já come ~250px, e a janela diz pouco sobre o
+    // espaço que sobra. Em tela estreita tudo empilha em 1 coluna.
+    <form onSubmit={handleSubmit} className="@container w-full max-sm:-mx-2 max-sm:w-[calc(100%+1rem)]">
+      <Card className="space-y-4 p-3 sm:p-6">
+        <div className="grid grid-cols-1 gap-4 @xl:grid-cols-2 @4xl:grid-cols-3">
           <div className="space-y-2">
             <Label htmlFor="display_name">{t("Nome de exibição")}</Label>
             <Input
@@ -289,16 +292,26 @@ export function TenantForm({ initial, onSave, onSaved }: Props) {
         <details
           ref={secaoDoContrato}
           id="dados-da-empresa-contrato"
-          className="space-y-4 rounded-xl border p-4"
+          className="space-y-4 rounded-none border-y px-0 py-3 @xl:rounded-xl @xl:border @xl:p-4"
         >
           <summary className="cursor-pointer font-medium">Dados da empresa para contratos de veículos</summary>
           <p className="text-sm text-muted-foreground">Razão social, nome de exibição e CNPJ vêm dos campos acima. Os dados abaixo preenchem os novos contratos e podem ser revisados em cada negociação.</p>
-          <EditorDaEmpresa valor={contrato}
-            onChange={(v) => set("dados_contrato", { ...contrato, ...v })} somenteComplemento />
-          <EditorDoRepresentante valor={contrato}
-            onChange={(v) => set("dados_contrato", { ...contrato, ...v })} />
-          <EditorDosPrazos valor={contrato}
-            onChange={(v) => set("dados_contrato", { ...contrato, ...v })} />
+          {/* Os editores são os MESMOS do PDV (grade de 2 colunas pela janela). Aqui, num
+              formulário largo, a grade passa a seguir o espaço do formulário: 9 campos do
+              endereço em 3 colunas, os 4 do representante em 4. O PDV não é tocado. */}
+          <div className="@3xl:[&_.grid]:grid-cols-3">
+            <EditorDaEmpresa valor={contrato}
+              onChange={(v) => set("dados_contrato", { ...contrato, ...v })} somenteComplemento />
+          </div>
+          <div className="@3xl:[&_.grid]:grid-cols-4">
+            <EditorDoRepresentante valor={contrato}
+              onChange={(v) => set("dados_contrato", { ...contrato, ...v })} />
+          </div>
+          {/* Os prazos vêm em 3 colunas pela janela; em formulário estreito, empilham. */}
+          <div className="@max-xl:[&_.grid]:grid-cols-1">
+            <EditorDosPrazos valor={contrato}
+              onChange={(v) => set("dados_contrato", { ...contrato, ...v })} />
+          </div>
           <p className="text-sm text-muted-foreground">As cláusulas do contrato são fixas, do modelo do produto. Condições de uma operação específica entram na cláusula especial, no PDV.</p>
         </details>
         <div className="flex sm:justify-end">
