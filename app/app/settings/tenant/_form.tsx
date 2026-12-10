@@ -1,7 +1,7 @@
 "use client";
 import { EditorDaEmpresa, EditorDosPrazos, EditorDoRepresentante } from "@/components/pdv/dados-do-contrato";
 import { configuracaoContratoSchema } from "@/lib/pdv/modelo-contrato";
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -44,6 +44,32 @@ export function TenantForm({ initial, onSave, onSaved }: Props) {
   const t = useT();
   const [form, setForm] = useState<TenantInput>(initial);
   const [isPending, startTransition] = useTransition();
+
+  // O que a seção "Dados da empresa para contratos" MOSTRA enquanto se digita.
+  //
+  // O schema aplica `trim()` aos textos — certo para GRAVAR, e é o que `handleSubmit` faz
+  // com o `tenantSchema`. Aplicado a cada render, porém, apagava o espaço no instante em que
+  // era digitado ("Conjunto " voltava a "Conjunto"), e nenhum campo desta seção aceitava mais
+  // de uma palavra ("Conjunto Habitacional" era impossível). Por isso o texto cru, como foi
+  // digitado, passa por cima do valor aparado; as pontas só são aparadas ao salvar.
+  const brutos = Object.fromEntries(
+    Object.entries(form.dados_contrato ?? {}).filter(([, v]) => typeof v === "string"),
+  );
+  const contrato = {
+    ...configuracaoContratoSchema.parse(form.dados_contrato ?? {}),
+    ...brutos,
+  } as ReturnType<typeof configuracaoContratoSchema.parse>;
+
+  // O atalho do PDV ("Dados da loja" incompletos) chega aqui com `#dados-da-empresa-contrato`:
+  // a seção vem recolhida, então abre e rola até ela. Sem o `#`, nada muda para ninguém.
+  const secaoDoContrato = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (window.location.hash !== "#dados-da-empresa-contrato") return;
+    const secao = secaoDoContrato.current;
+    if (!secao) return;
+    secao.open = true;
+    secao.scrollIntoView({ block: "start" });
+  }, []);
 
   // O rótulo do nome legal e do número da empresa vem do PERFIL DO PAÍS
   // (issue #1946, item 4): a mesma troca de país que muda o documento do
@@ -103,7 +129,7 @@ export function TenantForm({ initial, onSave, onSaved }: Props) {
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="dpo_email">{t("DPO email")}</Label>
+            <Label htmlFor="dpo_email">{t("E-mail da loja")}</Label>
             <Input
               id="dpo_email"
               type="email"
@@ -260,15 +286,19 @@ export function TenantForm({ initial, onSave, onSaved }: Props) {
           </div>
         </div>
 
-        <details className="space-y-4 rounded-xl border p-4">
+        <details
+          ref={secaoDoContrato}
+          id="dados-da-empresa-contrato"
+          className="space-y-4 rounded-xl border p-4"
+        >
           <summary className="cursor-pointer font-medium">Dados da empresa para contratos de veículos</summary>
           <p className="text-sm text-muted-foreground">Razão social, nome de exibição e CNPJ vêm dos campos acima. Os dados abaixo preenchem os novos contratos e podem ser revisados em cada negociação.</p>
-          <EditorDaEmpresa valor={configuracaoContratoSchema.parse(form.dados_contrato ?? {})}
-            onChange={(v) => set("dados_contrato", { ...configuracaoContratoSchema.parse(form.dados_contrato ?? {}), ...v })} somenteComplemento />
-          <EditorDoRepresentante valor={configuracaoContratoSchema.parse(form.dados_contrato ?? {})}
-            onChange={(v) => set("dados_contrato", { ...configuracaoContratoSchema.parse(form.dados_contrato ?? {}), ...v })} />
-          <EditorDosPrazos valor={configuracaoContratoSchema.parse(form.dados_contrato ?? {})}
-            onChange={(v) => set("dados_contrato", { ...configuracaoContratoSchema.parse(form.dados_contrato ?? {}), ...v })} />
+          <EditorDaEmpresa valor={contrato}
+            onChange={(v) => set("dados_contrato", { ...contrato, ...v })} somenteComplemento />
+          <EditorDoRepresentante valor={contrato}
+            onChange={(v) => set("dados_contrato", { ...contrato, ...v })} />
+          <EditorDosPrazos valor={contrato}
+            onChange={(v) => set("dados_contrato", { ...contrato, ...v })} />
           <p className="text-sm text-muted-foreground">As cláusulas do contrato são fixas, do modelo do produto. Condições de uma operação específica entram na cláusula especial, no PDV.</p>
         </details>
         <div className="flex sm:justify-end">

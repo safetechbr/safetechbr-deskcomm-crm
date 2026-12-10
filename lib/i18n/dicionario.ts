@@ -2870,7 +2870,7 @@ export const DICIONARIO: Traducoes = {
   // os de Portugal, e quem escolhe espanhol precisa deles traduzidos.
   "Denominação social": { es: "Denominación social" },
   NIPC: { es: "NIPC" },
-  "DPO email": { es: "Email del DPO" },
+  "E-mail da loja": { es: "Email de la tienda" },
   "Retenção de mídia (dias)": { es: "Retención de archivos multimedia (días)" },
   "Limpeza automática de mídia antiga": { es: "Limpieza automática de multimedia antigua" },
   "Ligado: apaga a mídia e o anexo de nota interna com mais de {n} dias.": {

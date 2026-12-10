@@ -765,6 +765,12 @@ function EditorDaVistoria({
   );
 }
 
+/**
+ * Onde se cadastram os dados da loja: Configurações › Empresa, na seção "Dados da empresa
+ * para contratos de veículos" (o `#` a abre sozinha — ver `app/app/settings/tenant/_form.tsx`).
+ */
+export const ATALHO_DA_EMPRESA = "/app/settings/tenant#dados-da-empresa-contrato";
+
 /** Campos da empresa que o contrato exige (os demais imprimem em branco). */
 export const EMPRESA_OBRIGATORIA: readonly (keyof EmpresaContrato)[] = [
   "razao_social",
@@ -1101,7 +1107,11 @@ export function EditorDoContrato({
       </p>
 
       <Setor id="pdv-setor-loja" titulo="Loja (vendedora)">
-        {lojaCompleta && !editandoLoja ? (
+        {/* Os dados da loja (razão social, CNPJ, endereço, número, cidade, UF) NÃO se
+            preenchem aqui: moram em Configurações › Empresa e vêm prontos em toda
+            venda. O PDV só mostra o resumo, ou o que falta, com o atalho — que abre em
+            OUTRA aba, para a venda em andamento não se perder. */}
+        {lojaCompleta ? (
           <div className="flex items-start justify-between gap-3" data-testid="pdv-loja-resumo">
             <div className="text-sm">
               <p className="font-medium">{c.empresa?.razao_social}</p>
@@ -1110,44 +1120,54 @@ export function EditorDoContrato({
                 {c.atendido_por ? ` · Atendido por ${c.atendido_por}` : ""}
               </p>
             </div>
-            <button
-              type="button"
-              className="rounded-lg border px-3 py-1 text-xs"
-              onClick={() => setEditandoLoja(true)}
+            <Link
+              href={ATALHO_DA_EMPRESA}
+              target="_blank"
+              rel="noreferrer"
+              className="shrink-0 rounded-lg border px-3 py-1 text-xs"
+              data-testid="pdv-loja-atalho"
             >
-              Editar
-            </button>
+              Editar nas configurações
+            </Link>
           </div>
         ) : (
+          <div
+            role="alert"
+            className="flex items-start justify-between gap-3 rounded-lg border border-destructive/40 p-2 text-xs"
+            data-testid="pdv-loja-alerta"
+          >
+            <p>
+              Faltam dados da loja (CNPJ, endereço, número, cidade e UF). Preencha uma vez em
+              Configurações › Empresa e eles virão prontos em toda venda.
+            </p>
+            <Link
+              href={ATALHO_DA_EMPRESA}
+              target="_blank"
+              rel="noreferrer"
+              className="shrink-0 rounded-lg border px-3 py-1 text-xs"
+              data-testid="pdv-loja-atalho"
+            >
+              Abrir configurações da empresa
+            </Link>
+          </div>
+        )}
+        {lojaCompleta && !editandoLoja ? (
+          <button
+            type="button"
+            className="rounded-lg border px-3 py-1 text-xs"
+            onClick={() => setEditandoLoja(true)}
+          >
+            Representante e atendimento
+          </button>
+        ) : (
           <>
-            {!lojaCompleta ? (
-              <p
-                role="alert"
-                className="rounded-lg border border-destructive/40 p-2 text-xs"
-                data-testid="pdv-loja-alerta"
-              >
-                Faltam dados da loja. Preencha uma vez em{" "}
-                <Link href="/app/settings/tenant" className="underline">
-                  Configurações › Empresa
-                </Link>{" "}
-                e eles virão prontos em toda venda.
-              </p>
-            ) : null}
-            <EditorDaEmpresa
-              comObrigatorios
-              faltando={faltando}
-              valor={c.empresa ?? {}}
-              onChange={(empresa) =>
-                mudar({ empresa: { ...c.empresa, ...empresa } as EmpresaContrato })
-              }
-            />
             <EditorDoRepresentante valor={c} onChange={(v) => mudar(v)} />
             <Campo
               nome="Atendido por"
               valor={c.atendido_por}
               mudar={(atendido_por) => mudar({ atendido_por })}
             />
-            {onSalvarPadrao ? (
+            {onSalvarPadrao && lojaCompleta ? (
               <div className="flex items-center gap-3">
                 <button
                   type="button"

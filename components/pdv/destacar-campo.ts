@@ -51,15 +51,18 @@ export function destacarCampo(alvo: HTMLElement) {
   moldura.classList.add(...DESTAQUE);
   moldura.setAttribute("data-destacado", "true");
   alvo.scrollIntoView({ behavior: "smooth", block: "center" });
-  foco?.focus({ preventScroll: true });
+  // Link ou botão (ex.: o atalho "Abrir configurações da empresa") também pode ser o alvo:
+  // não se digita nele, então o destaque sai quando ele perde o foco ou é acionado.
+  const comoAtalho = !foco && alvo.matches("a[href], button");
+  const focavel = foco ?? (comoAtalho ? alvo : null);
+  focavel?.focus({ preventScroll: true });
+  const eventos = comoAtalho ? ["blur", "click"] : ["input", "change"];
   const limpar = () => {
     moldura.classList.remove(...DESTAQUE);
     moldura.removeAttribute("data-destacado");
-    (foco ?? alvo).removeEventListener("input", limpar);
-    (foco ?? alvo).removeEventListener("change", limpar);
+    for (const e of eventos) (foco ?? alvo).removeEventListener(e, limpar);
     if (limparAnterior === limpar) limparAnterior = null;
   };
-  (foco ?? alvo).addEventListener("input", limpar);
-  (foco ?? alvo).addEventListener("change", limpar);
+  for (const e of eventos) (foco ?? alvo).addEventListener(e, limpar);
   limparAnterior = limpar;
 }
