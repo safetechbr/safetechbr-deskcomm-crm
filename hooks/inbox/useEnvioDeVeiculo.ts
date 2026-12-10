@@ -23,6 +23,8 @@ interface Pedido {
   modo: ModoDeEnvio;
   comVideo: boolean;
   texto?: string;
+  /** Fotos escolhidas (caminhos). Ausente = todas; `[]` = nenhuma (ex.: só o vídeo). */
+  fotos?: string[];
 }
 interface Envio extends Pedido {
   id: string;
@@ -58,6 +60,7 @@ export function useEnvioDeVeiculo(orgId: string | undefined, conversationId: str
           conversation_id: p.conversationId,
           modo: p.modo,
           com_video: p.comVideo,
+          ...(p.fotos ? { fotos: p.fotos } : {}),
           ...(p.texto ? { texto: p.texto } : {}),
         },
       );

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { arquivoPertenceAoVeiculo, fichaDoVeiculo, proximoCodigoDeVeiculo, tituloDoVeiculo, type Veiculo } from "./regras";
+import { arquivoPertenceAoVeiculo, fichaDoVeiculo, fotosParaEnviar, proximoCodigoDeVeiculo, tituloDoVeiculo, type Veiculo } from "./regras";
 
 const base: Veiculo = {
   id: "v1", codigo: "A1", marca: "Fiat", modelo: "Pulse", categoria: "SUV", versao: "Turbo 200", ano_fabricacao: 2023, ano_modelo: 2024,
@@ -8,6 +8,33 @@ const base: Veiculo = {
   preco_cents: 8990000, moeda: "BRL", opcionais: null, descricao: null, status: "disponivel",
   fotos: [], video: null, entrada_em: "2026-11-01", vendido_em: null, created_at: "2026-11-01",
 };
+
+describe("fotos escolhidas para enviar", () => {
+  const u = (n: number) => `${String(n).repeat(8)}-1111-1111-1111-${String(n).repeat(12)}`;
+  const foto = (n: number) => `o/v/${u(n)}.jpg`;
+  const doVeiculo = [foto(1), foto(2), foto(3)];
+
+  it("sem escolha, vão todas, na ordem do veículo", () => {
+    expect(fotosParaEnviar(doVeiculo, "o", "v")).toEqual(doVeiculo);
+  });
+  it("com escolha, vão só as marcadas, na ordem do veículo e não na do clique", () => {
+    expect(fotosParaEnviar(doVeiculo, "o", "v", [foto(3), foto(1)])).toEqual([foto(1), foto(3)]);
+  });
+  it("lista vazia quer dizer nenhuma foto (só o vídeo, por exemplo)", () => {
+    expect(fotosParaEnviar(doVeiculo, "o", "v", [])).toEqual([]);
+  });
+  it("não aceita caminho de outro veículo nem de outra organização", () => {
+    const alheia = `o/outro/${u(4)}.jpg`;
+    const deOutraOrg = `x/v/${u(5)}.jpg`;
+    expect(fotosParaEnviar(doVeiculo, "o", "v", [alheia, deOutraOrg])).toEqual([]);
+    // mesmo que o veículo (por defeito de dados) guardasse o caminho alheio, ele não sai
+    expect(fotosParaEnviar([...doVeiculo, alheia], "o", "v", [alheia, foto(2)])).toEqual([foto(2)]);
+  });
+  it("veículo sem fotos não quebra", () => {
+    expect(fotosParaEnviar(null, "o", "v")).toEqual([]);
+    expect(fotosParaEnviar(undefined, "o", "v", [foto(1)])).toEqual([]);
+  });
+});
 
 describe("veículos", () => {
   it("título com anos distintos", () => {

@@ -43,6 +43,24 @@ export function arquivoPertenceAoVeiculo(
   );
 }
 
+/**
+ * As fotos que saem para o cliente: as do veículo, na ordem dele. Sem `escolhidas`,
+ * todas; com ela, só as marcadas (`[]` = nenhuma). Caminho recebido que não é
+ * desta organização e deste veículo nunca entra — o cliente só escolhe entre as
+ * fotos que o veículo já tem, não pede arquivo por nome.
+ */
+export function fotosParaEnviar(
+  fotosDoVeiculo: readonly string[] | null | undefined,
+  orgId: string,
+  veiculoId: string,
+  escolhidas?: readonly string[],
+): string[] {
+  const escolha = escolhidas ? new Set(escolhidas) : null;
+  return (fotosDoVeiculo ?? []).filter(
+    (c) => arquivoPertenceAoVeiculo(c, orgId, veiculoId) && (!escolha || escolha.has(c)),
+  );
+}
+
 export function mimeDoArquivoDeVeiculo(caminho: string): "image/png" | "image/jpeg" | "video/mp4" {
   if (caminho.endsWith(".mp4")) return "video/mp4";
   return caminho.endsWith(".png") ? "image/png" : "image/jpeg";
