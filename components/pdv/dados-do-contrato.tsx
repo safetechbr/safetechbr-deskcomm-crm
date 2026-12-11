@@ -916,6 +916,47 @@ export function EditorDosPrazos({
   );
 }
 
+/**
+ * Os PADRÕES DA VENDA (configurações da empresa): o que a loja quase sempre faz.
+ * Já vêm preenchidos em toda venda nova; o vendedor muda só naquela venda pelo
+ * "Alterar" do bloco "Condições da venda", sem mexer no padrão.
+ */
+export function EditorDosPadroesDaVenda({
+  valor,
+  onChange,
+}: {
+  valor: Partial<Pick<DadosDoContrato, "transferencia_taxas_por" | "entrega_chaves">>;
+  onChange: (v: typeof valor) => void;
+}) {
+  return (
+    <div className="space-y-2" data-testid="padroes-da-venda">
+      <p className="text-xs text-muted-foreground">
+        Padrões da venda: já vêm preenchidos no PDV, e o vendedor muda numa venda específica pelo
+        &quot;Alterar&quot;, sem mexer aqui.
+      </p>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <Escolha
+          nome="Taxas de transferência pagas por (padrão)"
+          valor={valor.transferencia_taxas_por}
+          opcoes={[
+            ["comprador", "Comprador"],
+            ["vendedora", "Loja (vendedora)"],
+          ]}
+          mudar={(transferencia_taxas_por) => onChange({ ...valor, transferencia_taxas_por })}
+        />
+        <Campo
+          nome="Chaves entregues (padrão)"
+          tipo="number"
+          min={1}
+          max={10}
+          valor={valor.entrega_chaves}
+          mudar={(v) => onChange({ ...valor, entrega_chaves: numero(v) })}
+        />
+      </div>
+    </div>
+  );
+}
+
 type Regularizacao = z.infer<typeof regularizacaoSchema>;
 export function EditorRegularizacao({
   valor,
@@ -1052,6 +1093,7 @@ export function EditorDoContrato({
   const [salvando, setSalvando] = useState(false);
   const [avisoPadrao, setAvisoPadrao] = useState<string | null>(null);
   const [condicaoAberta, setCondicaoAberta] = useState<boolean>();
+  const [editandoCondicoes, setEditandoCondicoes] = useState(false);
   if (!contrato)
     return <p className="text-xs text-muted-foreground">Contrato no modelo anterior.</p>;
   const c = contrato;
@@ -1081,6 +1123,22 @@ export function EditorDoContrato({
   const venda = requisitos?.venda ?? false;
   const blocos = requisitos?.blocos;
   const f = (campo: string) => faltando?.has(`contrato.${campo}`);
+  // "Condições da venda": com tudo já preenchido (pelo padrão da loja ou à mão) vira uma
+  // linha de resumo com "Alterar"; com algo faltando, os campos aparecem abertos como sempre.
+  const condicoesPendentes = Boolean(
+    f("entrega_chaves") || f("transferencia_taxas_por") || f("entrega_km"),
+  );
+  const resumoDasCondicoes =
+    venda && !editandoCondicoes && !condicoesPendentes && c.transferencia_taxas_por && c.entrega_chaves
+      ? [
+          `Transferência: ${c.transferencia_taxas_por === "vendedora" ? "loja paga" : "comprador paga"}`,
+          `Chaves: ${c.entrega_chaves}`,
+          `Km na entrega: ${(c.entrega_km ?? c.vistoria?.km)?.toLocaleString("pt-BR") ?? "a do cadastro"}`,
+          c.despachante_cents ? `Despachante: R$ ${(c.despachante_cents / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}` : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : null;
   const debitos = c.debitos ?? {};
   const mudarDebitos = (v: Partial<NonNullable<DadosDoContrato["debitos"]>>) =>
     mudar({ debitos: { ...debitos, ...v } });
@@ -1213,28 +1271,6 @@ export function EditorDoContrato({
             valor={c.entrega_hora}
             mudar={(entrega_hora) => mudar({ entrega_hora })}
           />
-          <Campo
-            nome="Quilometragem na entrega"
-            tipo="number"
-            min={0}
-            max={10_000_000}
-            falta={f("entrega_km")}
-            campo="contrato.entrega_km"
-            placeholder="vazio = a do cadastro do veículo"
-            valor={c.entrega_km}
-            mudar={(v) => mudar({ entrega_km: numero(v) })}
-          />
-          <Campo
-            nome="Chaves entregues"
-            tipo="number"
-            min={1}
-            max={10}
-            obrigatorio
-            falta={f("entrega_chaves")}
-            campo="contrato.entrega_chaves"
-            valor={c.entrega_chaves}
-            mudar={(v) => mudar({ entrega_chaves: numero(v) })}
-          />
           {!requisitos || blocos?.troca ? (
             <>
               {!recebimentoNaTroca && (
@@ -1281,6 +1317,47 @@ export function EditorDoContrato({
               />
             </>
           ) : null}
+          {resumoDasCondicoes ? (
+            <div
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/20 px-3 py-2 text-xs sm:col-span-2"
+              data-testid="pdv-condicoes-resumo"
+            >
+              <span className="min-w-0">
+                <strong className="font-medium">Condições da venda:</strong> {resumoDasCondicoes}
+              </span>
+              <button
+                type="button"
+                className="shrink-0 rounded-full border px-3 py-1 text-xs hover:bg-accent-soft"
+                onClick={() => setEditandoCondicoes(true)}
+                data-testid="pdv-condicoes-alterar"
+              >
+                Alterar
+              </button>
+            </div>
+          ) : (
+            <>
+          <Campo
+            nome="Quilometragem na entrega"
+            tipo="number"
+            min={0}
+            max={10_000_000}
+            falta={f("entrega_km")}
+            campo="contrato.entrega_km"
+            placeholder="vazio = a do cadastro do veículo"
+            valor={c.entrega_km}
+            mudar={(v) => mudar({ entrega_km: numero(v) })}
+          />
+          <Campo
+            nome="Chaves entregues"
+            tipo="number"
+            min={1}
+            max={10}
+            obrigatorio
+            falta={f("entrega_chaves")}
+            campo="contrato.entrega_chaves"
+            valor={c.entrega_chaves}
+            mudar={(v) => mudar({ entrega_chaves: numero(v) })}
+          />
           <Escolha
             nome="Taxas de transferência pagas por"
             obrigatorio={venda}
@@ -1314,6 +1391,20 @@ export function EditorDoContrato({
               })
             }
           />
+              {venda && editandoCondicoes && !condicoesPendentes ? (
+                <div className="sm:col-span-2">
+                  <button
+                    type="button"
+                    className="rounded-full border px-3 py-1 text-xs hover:bg-accent-soft"
+                    onClick={() => setEditandoCondicoes(false)}
+                    data-testid="pdv-condicoes-pronto"
+                  >
+                    Pronto
+                  </button>
+                </div>
+              ) : null}
+            </>
+          )}
         </div>
         {venda ? (
           <EditorDoTermoDeEntrega

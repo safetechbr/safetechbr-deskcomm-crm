@@ -135,6 +135,10 @@ export const configuracaoContratoSchema = empresaContratoSchema
     prazo_atpve_dias: z.number().int().min(1).max(10).optional(),
     /** Cl. 7.2: fruição mensal (% do valor do veículo). Sem padrão no código. */
     taxa_fruicao: z.number().min(0).max(10).optional(),
+    /** Padrões da venda: já vêm preenchidos no PDV e a venda pode mudar pelo "Alterar". */
+    transferencia_taxas_por: z.enum(["comprador", "vendedora"]).optional(),
+    transferencia_conta_de: z.enum(["assinatura", "quitacao"]).optional(),
+    entrega_chaves: chaves,
   });
 export function empresaDoCadastro(org: {
   legal_name?: string;
@@ -177,6 +181,9 @@ export function novoContrato(
               "prazo_renave_dias",
               "prazo_atpve_dias",
               "taxa_fruicao",
+              "transferencia_taxas_por",
+              "transferencia_conta_de",
+              "entrega_chaves",
             ] as const
           )
             .filter((k) => config.data[k] !== undefined && config.data[k] !== "")

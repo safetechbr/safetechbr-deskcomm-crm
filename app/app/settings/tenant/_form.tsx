@@ -1,5 +1,5 @@
 "use client";
-import { EditorDaEmpresa, EditorDosPrazos, EditorDoRepresentante } from "@/components/pdv/dados-do-contrato";
+import { EditorDaEmpresa, EditorDosPadroesDaVenda, EditorDosPrazos, EditorDoRepresentante } from "@/components/pdv/dados-do-contrato";
 import { configuracaoContratoSchema } from "@/lib/pdv/modelo-contrato";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -310,6 +310,10 @@ export function TenantForm({ initial, onSave, onSaved }: Props) {
           {/* Os prazos vêm em 3 colunas pela janela; em formulário estreito, empilham. */}
           <div className="@max-xl:[&_.grid]:grid-cols-1">
             <EditorDosPrazos valor={contrato}
+              onChange={(v) => set("dados_contrato", { ...contrato, ...v })} />
+          </div>
+          <div className="@max-xl:[&_.grid]:grid-cols-1">
+            <EditorDosPadroesDaVenda valor={contrato}
               onChange={(v) => set("dados_contrato", { ...contrato, ...v })} />
           </div>
           <p className="text-sm text-muted-foreground">As cláusulas do contrato são fixas, do modelo do produto. Condições de uma operação específica entram na cláusula especial, no PDV.</p>
