@@ -1344,6 +1344,7 @@ export const AUDIT_ACTIONS = [
   "contacts.origem_changed",
   // Configurações › Origens dos clientes: renomear, pintar, ativar/desativar e
   // juntar duas origens (a junção move os clientes para a de destino).
+  "contact_origins.created",
   "contact_origins.updated",
   "contact_origins.merged",
   // B1 (spec 24): a prévia da abordagem de prospecção foi GRAVADA no candidato

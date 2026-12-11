@@ -6,6 +6,7 @@ import { audit } from "@/lib/audit";
 import { fail, ok } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { fraseEmConflito, frasesSchema, mensagemProntaSchema } from "@/lib/origem/frases";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -22,6 +23,8 @@ const corpoSchema = z
       .nullable()
       .optional(),
     ativa: z.boolean().optional(),
+    frases: frasesSchema.optional(),
+    mensagem_pronta: mensagemProntaSchema.optional(),
   })
   .strict()
   .refine((c) => Object.keys(c).length > 0);
@@ -65,13 +68,36 @@ export async function PATCH(req: NextRequest, ctx: Context): Promise<Response> {
   }
   if (corpo.data.cor !== undefined) valores.cor = corpo.data.cor;
   if (corpo.data.ativa !== undefined) valores.ativa = corpo.data.ativa;
+  if (corpo.data.mensagem_pronta !== undefined) {
+    valores.mensagem_pronta = corpo.data.mensagem_pronta === "" ? null : corpo.data.mensagem_pronta;
+  }
+  if (corpo.data.frases !== undefined) {
+    const { data: outras, error: erroOutras } = await admin
+      .from("contact_origins" as never)
+      .select("id, frases")
+      .eq("organization_id", orgId)
+      .neq("id", id);
+    if (erroOutras) {
+      return fail("internal_error", t("Não foi possível salvar a origem."), 500, { requestId });
+    }
+    const repetida = fraseEmConflito(
+      corpo.data.frases,
+      (outras ?? []) as unknown as Array<{ frases: string[] | null }>,
+    );
+    if (repetida) {
+      return fail("validation_failed", t("Essa frase já identifica outra origem."), 422, {
+        requestId,
+      });
+    }
+    valores.frases = corpo.data.frases;
+  }
 
   const { data, error } = await admin
     .from("contact_origins" as never)
     .update(valores as never)
     .eq("organization_id", orgId)
     .eq("id", id)
-    .select("id, nome, cor, ativa, nova")
+    .select("id, nome, cor, ativa, nova, frases, mensagem_pronta")
     .maybeSingle();
   if (error) {
     return fail("internal_error", t("Não foi possível salvar a origem."), 500, { requestId });

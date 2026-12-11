@@ -14,6 +14,9 @@ vi.mock("@/lib/api/client", () => ({
     patch: vi.fn().mockResolvedValue({}),
   },
 }));
+vi.mock("qrcode", () => ({
+  default: { toDataURL: vi.fn().mockResolvedValue("data:image/png;base64,AA") },
+}));
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
 
 const A: LinhaDeOrigem = {
@@ -23,6 +26,8 @@ const A: LinhaDeOrigem = {
   tipo: "anuncio_meta",
   nova: true,
   ativa: true,
+  frases: [],
+  mensagem_pronta: null,
   clientes: 3,
 };
 const B: LinhaDeOrigem = {
@@ -32,6 +37,8 @@ const B: LinhaDeOrigem = {
   tipo: "frase",
   nova: false,
   ativa: true,
+  frases: ["#C20"],
+  mensagem_pronta: "Oi #C20",
   clientes: 1,
 };
 
@@ -79,5 +86,49 @@ describe("PainelDeOrigens", () => {
   it("sem origens, explica em vez de mostrar tela vazia", () => {
     render(<PainelDeOrigens origens={[]} />);
     expect(screen.getByText(/Nenhuma origem ainda/)).toBeTruthy();
+  });
+});
+
+describe("origem por frase", () => {
+  it("o cartão da frase mostra as frases e avisa da genérica", async () => {
+    const user = userEvent.setup();
+    render(<PainelDeOrigens origens={[B]} />);
+    const campo = screen.getByLabelText("Frases da origem");
+    expect((campo as HTMLInputElement).value).toBe("#C20");
+    await user.clear(campo);
+    await user.type(campo, "oi");
+    expect(screen.getAllByRole("alert").length).toBeGreaterThan(0);
+  });
+
+  it("salvar com frases novas manda a lista no PATCH", async () => {
+    const user = userEvent.setup();
+    render(<PainelDeOrigens origens={[B]} />);
+    const campo = screen.getByLabelText("Frases da origem");
+    await user.clear(campo);
+    await user.type(campo, "#C20, corolla 2020");
+    await user.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() =>
+      expect(apiClient.patch).toHaveBeenCalledWith(
+        "/api/v1/contact-origins/b",
+        expect.objectContaining({ frases: ["#C20", "corolla 2020"] }),
+      ),
+    );
+  });
+
+  it("gera o link wa.me e cria a origem com o código como frase", async () => {
+    const user = userEvent.setup();
+    render(<PainelDeOrigens origens={[]} />);
+    await user.type(screen.getByLabelText("Nome da nova origem"), "Corolla 2020");
+    expect((screen.getByLabelText("Código curto") as HTMLInputElement).value).toBe("#C20");
+    await user.type(screen.getByPlaceholderText("(11) 99999-9999"), "11999999999");
+    expect(screen.getByTestId("link-wame").textContent).toContain(
+      "https://wa.me/5511999999999?text=",
+    );
+    await user.click(screen.getByRole("button", { name: "Criar origem" }));
+    await waitFor(() => expect(apiClient.post).toHaveBeenCalledTimes(1));
+    expect(apiClient.post).toHaveBeenCalledWith(
+      "/api/v1/contact-origins",
+      expect.objectContaining({ nome: "Corolla 2020", frases: ["#C20"] }),
+    );
   });
 });

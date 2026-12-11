@@ -8,6 +8,7 @@ import { requireRole } from "@/lib/auth/require-role";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 import { PATCH } from "./route";
+import { POST as CRIAR } from "../route";
 import { POST as JUNTAR } from "./juntar/route";
 
 vi.mock("@/lib/auth/server", () => ({ loadAuthUser: vi.fn() }));
@@ -45,6 +46,8 @@ const req = (corpo: unknown, method = "PATCH") =>
 function fake(tabela: string) {
   let alteracao: Linha | null = null;
   const filtros: Record<string, unknown> = {};
+  const excluidos: Array<[string, unknown]> = [];
+  let novo: Linha | null = null;
   const tudo = () => (tabela === "contacts" ? contatos : origens);
   const casa = (l: Linha) => Object.entries(filtros).every(([k, v]) => l[k] === v);
   const q = {
@@ -58,17 +61,25 @@ function fake(tabela: string) {
       return q;
     },
     maybeSingle: async () => {
-      const l = tudo().find(casa);
+      const l = novo ?? tudo().find(casa);
       if (alteracao && l) Object.assign(l, alteracao);
       return { data: l ? { ...l } : null, error: null };
     },
     // update sem maybeSingle: aplica em todas as linhas que casam
-    then: (resolve: (v: { error: null }) => void) => {
-      if (alteracao)
-        tudo()
-          .filter(casa)
-          .forEach((l) => Object.assign(l, alteracao));
-      resolve({ error: null });
+    neq: (k: string, v: unknown) => {
+      excluidos.push([k, v]);
+      return q;
+    },
+    // update/select sem maybeSingle: aplica / devolve as linhas que casam
+    then: (resolve: (v: { data: Linha[] | null; error: null }) => void) => {
+      const lista = tudo().filter((l) => casa(l) && excluidos.every(([k, v]) => l[k] !== v));
+      if (alteracao) lista.forEach((l) => Object.assign(l, alteracao));
+      resolve({ data: alteracao ? null : lista.map((l) => ({ ...l })), error: null });
+    },
+    insert: (p: Linha) => {
+      novo = { id: "ffffffff-ffff-4fff-8fff-ffffffffffff", ativa: true, ...p };
+      tudo().push(novo);
+      return q;
     },
   };
   return q;
@@ -192,5 +203,63 @@ describe("POST /contact-origins/:id/juntar", () => {
   it("origem juntada de outra organização → 404", async () => {
     expect((await JUNTAR(req({ destino_id: B }, "POST"), ctx(ALHEIA))).status).toBe(404);
     expect(contatos[0]!.origem_id).toBe(A);
+  });
+});
+
+describe("frases e criação por frase", () => {
+  it("PATCH grava as frases (sem repetir) e a mensagem pronta", async () => {
+    const r = await PATCH(
+      req({ frases: ["#C20", "#c20", "corolla 2020"], mensagem_pronta: "Oi #C20" }),
+      ctx(B),
+    );
+    expect(r.status).toBe(200);
+    expect(origens[1]).toMatchObject({
+      frases: ["#C20", "corolla 2020"],
+      mensagem_pronta: "Oi #C20",
+    });
+  });
+
+  it("frase que já identifica outra origem → 422, nada gravado", async () => {
+    origens[0]!.frases = ["#C20"];
+    const r = await PATCH(req({ frases: ["#c20"] }), ctx(B));
+    expect(r.status).toBe(422);
+    expect(origens[1]!.frases).toBeUndefined();
+  });
+
+  it("frase curta demais → 422", async () => {
+    expect((await PATCH(req({ frases: ["oi"] }), ctx(B))).status).toBe(422);
+  });
+
+  it("POST cria origem tipo frase na organização do usuário e audita", async () => {
+    const r = await CRIAR(
+      req({ nome: "Corolla 2020", frases: ["#C20"], mensagem_pronta: "Oi #C20" }, "POST"),
+    );
+    expect(r.status).toBe(201);
+    const criada = origens.at(-1)!;
+    expect(criada).toMatchObject({
+      organization_id: ORG,
+      tipo: "frase",
+      nova: false,
+      frases: ["#C20"],
+    });
+    expect(vi.mocked(audit).mock.calls[0]![0]).toMatchObject({ action: "contact_origins.created" });
+  });
+
+  it("POST sem frase, com frase repetida ou campo estranho → 422", async () => {
+    origens[0]!.frases = ["#C20"];
+    for (const corpo of [
+      { nome: "x", frases: [] },
+      { nome: "x", frases: ["#c20"] },
+      { nome: "x", frases: ["#C21"], organization_id: OUTRA },
+    ]) {
+      expect((await CRIAR(req(corpo, "POST"))).status).toBe(422);
+    }
+    expect(origens).toHaveLength(4);
+  });
+
+  it("POST exige gerente", async () => {
+    vi.mocked(requireRole).mockResolvedValue({ ok: false, response: fail("forbidden", "x", 403) });
+    expect((await CRIAR(req({ nome: "x", frases: ["#C21"] }, "POST"))).status).toBe(403);
+    expect(createAdminClient).not.toHaveBeenCalled();
   });
 });
