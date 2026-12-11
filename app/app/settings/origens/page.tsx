@@ -32,7 +32,7 @@ export default async function OrigensPage() {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("contact_origins" as never)
-    .select("id, nome, cor, tipo, nova, ativa, junta_em")
+    .select("id, nome, cor, tipo, nova, ativa, junta_em, frases, mensagem_pronta")
     .eq("organization_id", activeOrg.orgId)
     .is("junta_em", null)
     .order("nome", { ascending: true })
