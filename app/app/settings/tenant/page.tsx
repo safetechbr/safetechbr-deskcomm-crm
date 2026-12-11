@@ -112,25 +112,33 @@ export default async function TenantSettingsPage() {
           }}
         />
       )}
-      {row && alineas && alineasDoArt15Visiveis(row.country) && (
-        <Art15Form
-          pais={row.country}
-          initial={{
-            finalidades: alineas.finalidades ?? "",
-            destinatarios: alineas.destinatarios ?? "",
-            prazo_conservacao: alineas.prazo_conservacao ?? "",
-          }}
-        />
-      )}
-      {row && (
-        <InterfaceDaEmpresaForm
-          initial={row.interface_settings}
-          role={activeOrg.role}
-          camposDeCompra={camposDeCompra}
-        />
-      )}
-      {row && <TaxasDeCartaoForm initial={lerTaxasDeCartao(row.settings)} />}
-      {row && <InboxDaEmpresaForm initial={row.interface_settings} />}
+      {/*
+        Abaixo do formulário principal, em TELA LARGA, os blocos ficam lado a lado: o menu lateral
+        (o mais alto) numa coluna e as demais preferências na outra. Em tela estreita é uma coluna só.
+      */}
+      <div className="grid gap-4 sm:gap-6 xl:grid-cols-2 xl:items-start">
+        {row && (
+          <InterfaceDaEmpresaForm
+            initial={row.interface_settings}
+            role={activeOrg.role}
+            camposDeCompra={camposDeCompra}
+          />
+        )}
+        <div className="flex min-w-0 flex-col gap-4 sm:gap-6">
+          {row && alineas && alineasDoArt15Visiveis(row.country) && (
+            <Art15Form
+              pais={row.country}
+              initial={{
+                finalidades: alineas.finalidades ?? "",
+                destinatarios: alineas.destinatarios ?? "",
+                prazo_conservacao: alineas.prazo_conservacao ?? "",
+              }}
+            />
+          )}
+          {row && <TaxasDeCartaoForm initial={lerTaxasDeCartao(row.settings)} />}
+          {row && <InboxDaEmpresaForm initial={row.interface_settings} />}
+        </div>
+      </div>
       {row && <ZonaDePerigoDaOrganizacao displayName={row.display_name} />}
     </div>
   );
