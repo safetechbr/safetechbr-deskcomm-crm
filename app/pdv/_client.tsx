@@ -96,6 +96,9 @@ interface ContatoEncontrado {
 
 const CLIENTE_VAZIO: ClienteDaNegociacao = { nome: "" };
 const VEICULO_VAZIO: VeiculoDaNegociacao = { modelo: "" };
+/** O financiamento que o PDV já mostra aberto: só vira pagamento quando o primeiro campo é preenchido. */
+const FINANCIAMENTO_NOVO: PagamentoDaNegociacao = { forma: "financiamento", valor_cents: 0, parcelas: 1 };
+
 const TROCA_VAZIA: TrocaDaNegociacao = {
   modelo: "",
   valor_cents: 0,
@@ -1678,6 +1681,15 @@ function ColunaPagamento({
     setR((x) => ({ ...x, pagamentos: [...x.pagamentos, novo] }));
   }
   function mudar(i: number, p: Partial<PagamentoDaNegociacao>) {
+    // `-1` é o formulário de financiamento que já nasce aberto: a linha só passa a existir
+    // no primeiro campo preenchido (como Pix e dinheiro), sem criar pagamento vazio.
+    if (i < 0) {
+      setR((x) => ({
+        ...x,
+        pagamentos: [...x.pagamentos, { ...FINANCIAMENTO_NOVO, ...p }],
+      }));
+      return;
+    }
     setR((x) => ({
       ...x,
       pagamentos: x.pagamentos.map((atual, j) => {
@@ -1739,9 +1751,10 @@ function ColunaPagamento({
       <li
         key={i}
         className="ds-entra space-y-2 rounded-xl border border-border/60 bg-surface p-3 shadow-xs"
-        data-testid={`pdv-pagamento-${i}`}
+        data-testid={i < 0 ? "pdv-pagamento-financiamento-novo" : `pdv-pagamento-${i}`}
       >
-        <div className="flex items-center justify-between gap-2">
+        <div className={`flex items-center gap-2 ${p.forma === "financiamento" ? "justify-end" : "justify-between"}`}>
+          {p.forma === "financiamento" ? null : (
           <select
             value={p.forma}
             onChange={(e) => mudar(i, { forma: e.target.value as FormaDePagamento })}
@@ -1754,7 +1767,8 @@ function ColunaPagamento({
               </option>
             ))}
           </select>
-          {!travado ? (
+          )}
+          {!travado && i >= 0 ? (
             <button
               type="button"
               className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-xs text-error-fg transition-colors hover:bg-error-bg"
@@ -2136,6 +2150,27 @@ function ColunaPagamento({
           </button>
         </Secao>
         {linhaDireta("dinheiro")}
+        {venda && formas.includes("financiamento") ? (
+          <Secao titulo={t("Financiamento bancário")} testid="pdv-grupo-financiamento">
+            <ul className="space-y-2">
+              {r.pagamentos.map((p, i) => (p.forma === "financiamento" ? cartaoDoPagamento(p, i) : null))}
+              {!r.pagamentos.some((p) => p.forma === "financiamento")
+                ? cartaoDoPagamento({ ...FINANCIAMENTO_NOVO }, -1)
+                : null}
+            </ul>
+            {r.pagamentos.some((p) => p.forma === "financiamento") ? (
+              <button
+                type="button"
+                onClick={() => adicionar("financiamento")}
+                className="flex w-full items-center justify-center gap-2 rounded-full border py-1.5 text-sm"
+                data-testid="pdv-forma-financiamento"
+              >
+                <Plus className="size-3" />
+                {t("Adicionar outro financiamento")}
+              </button>
+            ) : null}
+          </Secao>
+        ) : null}
         {r.modalidade === "crediario" && (
           <Secao titulo="Crediário" testid="pdv-crediario">
             {r.pagamentos.map((p, i) =>
@@ -2193,7 +2228,7 @@ function ColunaPagamento({
             {formas
               .filter(
                 (f) =>
-                  !["pix", "dinheiro", "cartao_credito", "cartao_debito", "crediario"].includes(f),
+                  !["pix", "dinheiro", "cartao_credito", "cartao_debito", "crediario", "financiamento"].includes(f),
               )
               .map((f) => (
                 <button
@@ -2208,7 +2243,7 @@ function ColunaPagamento({
           </div>
           <ul className="mt-2 space-y-2">
             {r.pagamentos.map((p, i) =>
-              !["pix", "dinheiro", "cartao_credito", "cartao_debito", "crediario"].includes(p.forma)
+              !["pix", "dinheiro", "cartao_credito", "cartao_debito", "crediario", "financiamento"].includes(p.forma)
                 ? cartaoDoPagamento(p, i)
                 : null,
             )}

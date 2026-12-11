@@ -174,3 +174,21 @@ it("no celular, coloca o contrato na terceira etapa e o pagamento na última", a
   expect(painelDoContrato?.parentElement).toHaveClass("hidden");
   await screen.findAllByText("Cadastre uma conta financeira para receber.");
 });
+
+it("o financiamento bancário já vem aberto e só vira pagamento quando o primeiro campo é preenchido", () => {
+  abrirPdv();
+  const grupo = within(screen.getByTestId("pdv-grupo-financiamento"));
+  // Aberto e pronto: sem clicar em nada, o campo e o banco estão na tela.
+  expect(grupo.getByTestId("pdv-pagamento--1-valor")).toBeInTheDocument();
+  expect(grupo.getByText("Banco / financeira")).toBeInTheDocument();
+  // E não está escondido em "Outras formas de pagamento".
+  fireEvent.click(screen.getByText("Outras formas de pagamento"));
+  expect(screen.queryByRole("button", { name: "+ Financiamento bancário" })).not.toBeInTheDocument();
+  // Rascunho aberto não cria pagamento vazio.
+  expect(screen.queryByTestId("pdv-pagamento-0")).not.toBeInTheDocument();
+  // Primeiro campo preenchido: vira o pagamento 0, de financiamento, e o rascunho some.
+  fireEvent.change(grupo.getByTestId("pdv-pagamento--1-valor"), { target: { value: "1000000" } });
+  const linha = within(screen.getByTestId("pdv-pagamento-0"));
+  expect(linha.getByText("Valor financiado")).toBeInTheDocument();
+  expect(screen.queryByTestId("pdv-pagamento-financiamento-novo")).not.toBeInTheDocument();
+});
