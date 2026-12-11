@@ -67,6 +67,76 @@ export async function sinalizarDigitando(
   supabase: SupabaseClient,
   input: SinalizarDigitandoInput,
 ): Promise<void> {
+  const destino = await destinoDaPresenca(supabase, input);
+  if (!destino) return;
+  const { adapter, sessao, recipient } = destino;
+  // Testa a presença do método — nunca pergunta QUAL provider é (invariante 1
+  // da doutrina de restrição de canal).
+  if (!adapter.signalTyping) return;
+
+  await adapter.signalTyping({
+    organizationId: input.organizationId,
+    sessionRef: resolveSessionRef(sessao),
+    recipient,
+    inboundExternalId: await ultimaMensagemDoCliente(supabase, input),
+  });
+}
+
+/** O que a mensagem pronta acende no aparelho do cliente. */
+export type Presenca = "typing" | "recording" | "paused";
+
+/**
+ * A presença da MENSAGEM PRONTA (digitando / gravando áudio / parou).
+ *
+ * Mesma resolução de destino do envio e do `sinalizarDigitando` — uma fonte só de
+ * "por qual número, para qual endereço". `typing` segue o caminho que o agente já usa
+ * (inclusive o do canal oficial, que precisa do id da última mensagem do cliente);
+ * `recording` e `paused` vão pelo `signalPresence`, que só o canal com presença de
+ * verdade implementa. Canal que não sabe é silêncio, não erro. Devolve se alguma
+ * chamada de fato saiu — a tela usa para não prometer "gravando…" que ninguém vê.
+ */
+export async function sinalizarPresenca(
+  supabase: SupabaseClient,
+  input: SinalizarDigitandoInput & { presenca: Presenca },
+): Promise<boolean> {
+  const destino = await destinoDaPresenca(supabase, input);
+  if (!destino) return false;
+  const { adapter, sessao, recipient } = destino;
+  const sessionRef = resolveSessionRef(sessao);
+
+  if (input.presenca === "typing" && adapter.signalTyping) {
+    await adapter.signalTyping({
+      organizationId: input.organizationId,
+      sessionRef,
+      recipient,
+      inboundExternalId: await ultimaMensagemDoCliente(supabase, input),
+    });
+    return true;
+  }
+  if (adapter.signalPresence) {
+    await adapter.signalPresence({
+      organizationId: input.organizationId,
+      sessionRef,
+      recipient,
+      presence: input.presenca,
+    });
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Para onde a presença vai — ou `null`, que é o desfecho NORMAL (conversa que sumiu,
+ * sessão fora do ar, contato sem endereço). Ver o cabeçalho do módulo.
+ */
+async function destinoDaPresenca(
+  supabase: SupabaseClient,
+  input: SinalizarDigitandoInput,
+): Promise<{
+  adapter: ReturnType<typeof getAdapter>;
+  sessao: ChannelSessionRef & { status: string };
+  recipient: string;
+} | null> {
   const { data } = await supabase
     .from("conversations")
     .select(
@@ -78,18 +148,14 @@ export async function sinalizarDigitando(
     .maybeSingle();
 
   const conversa = data as unknown as ConversaParaPresenca | null;
-  if (!conversa) return;
+  if (!conversa) return null;
 
   const sessao = conversa.channel_sessions;
   // Sessão fora do ar: o canal recusaria de qualquer forma, e perguntar custa
   // uma ida à rede dentro do caminho de resposta ao cliente.
-  if (!sessao || sessao.status !== SESSAO_SAUDAVEL) return;
+  if (!sessao || sessao.status !== SESSAO_SAUDAVEL) return null;
 
   const adapter = getAdapter(sessao.provider ?? DEFAULT_CHANNEL_PROVIDER);
-  // Testa a presença do método — nunca pergunta QUAL provider é (invariante 1
-  // da doutrina de restrição de canal).
-  if (!adapter.signalTyping) return;
-
   const recipient = adapter.resolveRecipient({
     isGroup: conversa.is_group,
     groupChatId: conversa.group_chat_id,
@@ -97,14 +163,9 @@ export async function sinalizarDigitando(
     waIdentity: conversa.contacts?.wa_identity,
     waLid: conversa.contacts?.wa_lid,
   });
-  if (!recipient) return;
+  if (!recipient) return null;
 
-  await adapter.signalTyping({
-    organizationId: input.organizationId,
-    sessionRef: resolveSessionRef(sessao),
-    recipient,
-    inboundExternalId: await ultimaMensagemDoCliente(supabase, input),
-  });
+  return { adapter, sessao, recipient };
 }
 
 /**

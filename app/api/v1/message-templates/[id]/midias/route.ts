@@ -114,7 +114,7 @@ export async function POST(req: NextRequest, { params }: RouteParams): Promise<R
   if (!tipo) {
     return fail(
       "unsupported_media_type",
-      t("A mídia precisa ser JPG, PNG ou áudio (OGG, MP3, AAC, AMR ou WAV)."),
+      t("A mídia precisa ser JPG, PNG, vídeo MP4 ou áudio (OGG, MP3, AAC, AMR ou WAV)."),
       415,
       {
         requestId,
@@ -129,7 +129,9 @@ export async function POST(req: NextRequest, { params }: RouteParams): Promise<R
       "payload_too_large",
       tipo.startsWith("audio/")
         ? t("O áudio precisa ter até 16 MB.")
-        : t("A imagem precisa ter até 5 MB."),
+        : tipo.startsWith("video/")
+          ? t("O vídeo precisa ter até 16 MB.")
+          : t("A imagem precisa ter até 5 MB."),
       413,
       { requestId },
     );

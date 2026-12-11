@@ -54,11 +54,24 @@ export const TAMANHO_MAXIMO_DA_MIDIA = 5 * 1024 * 1024;
  */
 export const TAMANHO_MAXIMO_DO_AUDIO = 16 * 1024 * 1024;
 
+/**
+ * 16 MB: o teto de VÍDEO do WhatsApp oficial (o mesmo do áudio, e do terceiro, não
+ * um gosto nosso). Acima disso o envio falha no provider.
+ */
+export const TAMANHO_MAXIMO_DO_VIDEO = 16 * 1024 * 1024;
+
 /** Os áudios aceitos — o que o WhatsApp oficial entrega e reproduz. */
 export type TipoDeAudio = "audio/ogg" | "audio/mpeg" | "audio/aac" | "audio/amr" | "audio/wav";
 
-/** Todo tipo aceito em `midias`: as imagens da #2526 e o áudio da #2833. */
-export type TipoDeMidia = TipoDeLogo | TipoDeAudio;
+/**
+ * O vídeo aceito: MP4 (H.264/AAC) — o que o WhatsApp reproduz em todos os canais.
+ * Outros contêineres (MOV, WebM, MKV) ficam de fora de propósito: o aparelho do
+ * cliente pode não tocar, e o envio falharia no provider depois do arquivo no bucket.
+ */
+export type TipoDeVideo = "video/mp4";
+
+/** Todo tipo aceito em `midias`: as imagens da #2526, o áudio da #2833 e o vídeo da mensagem pronta. */
+export type TipoDeMidia = TipoDeLogo | TipoDeAudio | TipoDeVideo;
 
 /** O que a linha guarda — e o que o compositor precisa para baixar e enviar. */
 export interface MidiaDeTemplate {
@@ -76,6 +89,7 @@ const EXTENSAO_DE: Record<TipoDeMidia, string> = {
   "audio/aac": "aac",
   "audio/amr": "amr",
   "audio/wav": "wav",
+  "video/mp4": "mp4",
 };
 
 /** A volta: a extensão do caminho decide o mime de quem lê. */
@@ -87,6 +101,7 @@ const MIME_DA_EXTENSAO: Record<string, TipoDeMidia> = {
   aac: "audio/aac",
   amr: "audio/amr",
   wav: "audio/wav",
+  mp4: "video/mp4",
 };
 
 /** As extensões que a rota pode ter gravado — fechadas, como o farejador. */
@@ -155,9 +170,27 @@ function farejarAudio(bytes: Uint8Array): TipoDeAudio | null {
   return null;
 }
 
+/** "ftyp" — a caixa de marca que abre todo MP4/MOV/M4A, no byte 4 (depois do tamanho). */
+const FTYP = [0x66, 0x74, 0x79, 0x70] as const;
+
 /**
- * O tipo REAL da mídia que a rota vai gravar — imagem (`farejarTipo` do logo)
- * ou áudio. `null` = não é nenhum dos aceitos.
+ * As marcas (`major brand`) de MP4 de VÍDEO que aceitamos. A conferência é pela
+ * marca, e não pelos 4 bytes de abertura, justamente porque `ftyp` é o mesmo para
+ * vídeo e para áudio (`M4A `) e para o MOV do iPhone (`qt  `): aceitar só estas
+ * é o que impede um M4A de ser gravado como vídeo (ver o aviso em `farejarAudio`).
+ */
+const MARCAS_DE_VIDEO_MP4 = ["isom", "iso2", "iso4", "iso5", "iso6", "mp41", "mp42", "avc1", "dash"];
+
+function farejarVideo(bytes: Uint8Array): TipoDeVideo | null {
+  const janela = bytes.subarray(0, BYTES_PARA_FAREJAR);
+  if (janela.length < 12 || !comecaCom(janela.subarray(4), FTYP)) return null;
+  const marca = String.fromCharCode(janela[8]!, janela[9]!, janela[10]!, janela[11]!);
+  return MARCAS_DE_VIDEO_MP4.includes(marca) ? "video/mp4" : null;
+}
+
+/**
+ * O tipo REAL da mídia que a rota vai gravar — imagem (`farejarTipo` do logo),
+ * áudio ou vídeo MP4. `null` = não é nenhum dos aceitos.
  *
  * Não tenta adivinhar o que é quando não reconhece: a lista de aceitos é
  * fechada, então "não reconheci" e "reconheci algo que não aceito" levam ao
@@ -165,7 +198,7 @@ function farejarAudio(bytes: Uint8Array): TipoDeAudio | null {
  * NUNCA lê `file.type` nem a extensão do nome que o cliente mandou.
  */
 export function farejarTipoDeMidia(bytes: Uint8Array): TipoDeMidia | null {
-  return farejarLogo(bytes) ?? farejarAudio(bytes);
+  return farejarLogo(bytes) ?? farejarAudio(bytes) ?? farejarVideo(bytes);
 }
 
 /** A extensão que a rota grava no caminho para cada tipo farejado. */
@@ -175,7 +208,9 @@ export function extensaoDaMidia(tipo: TipoDeMidia): string {
 
 /** O teto de bytes que vale para o tipo já farejado. */
 export function tetoDaMidia(tipo: TipoDeMidia): number {
-  return tipo.startsWith("audio/") ? TAMANHO_MAXIMO_DO_AUDIO : TAMANHO_MAXIMO_DA_MIDIA;
+  if (tipo.startsWith("audio/")) return TAMANHO_MAXIMO_DO_AUDIO;
+  if (tipo.startsWith("video/")) return TAMANHO_MAXIMO_DO_VIDEO;
+  return TAMANHO_MAXIMO_DA_MIDIA;
 }
 
 /** O prefixo que a rota de upload gera para um template. */
