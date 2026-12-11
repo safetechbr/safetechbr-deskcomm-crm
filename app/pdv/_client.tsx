@@ -912,13 +912,13 @@ function ColunaVeiculo({
             className="ds-entra overflow-hidden rounded-xl border border-border/60 bg-surface shadow-xs"
             data-testid="pdv-veiculo-escolhido"
           >
-            <div className="aspect-[16/9] bg-muted">
+            <div className="relative aspect-[1080/950] overflow-hidden bg-muted">
               {capa(escolhido) ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={capa(escolhido)!}
                   alt={tituloDoVeiculo(escolhido)}
-                  className="h-full w-full object-cover"
+                  className="absolute inset-0 h-full w-full object-cover"
                 />
               ) : null}
             </div>
@@ -986,10 +986,10 @@ function ColunaVeiculo({
                       className="ds-elevavel flex h-full w-full flex-col overflow-hidden rounded-xl border border-border/60 bg-surface text-left shadow-xs transition-colors hover:border-accent/50"
                       data-testid={`pdv-estoque-${v.codigo}`}
                     >
-                      <div className="aspect-[16/9] w-full bg-muted">
+                      <div className="relative aspect-[1080/950] w-full overflow-hidden bg-muted">
                         {capa(v) ? (
                           // eslint-disable-next-line @next/next/no-img-element
-                          <img src={capa(v)!} alt="" className="h-full w-full object-cover" />
+                          <img src={capa(v)!} alt="" className="absolute inset-0 h-full w-full object-cover" />
                         ) : null}
                       </div>
                       <div className="min-w-0 flex-1 space-y-0.5 p-2 text-sm">
