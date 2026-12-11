@@ -563,6 +563,19 @@ const PARES: Array<{
     arquivo: "lib/external-db/types.ts",
     simbolo: "TipoBanco",
   },
+  {
+    tabela: "contact_origins",
+    coluna: "tipo",
+    // De onde a origem do contato saiu (migration 9710).
+    arquivo: "lib/origem/tipos.ts",
+    simbolo: "TIPOS_DE_ORIGEM",
+  },
+  {
+    tabela: "contacts",
+    coluna: "origem_definida_por",
+    arquivo: "lib/origem/tipos.ts",
+    simbolo: "ORIGEM_DEFINIDA_POR",
+  },
 ];
 
 /** Tira um nível de parênteses externos, se ele envolver a expressão inteira. */
