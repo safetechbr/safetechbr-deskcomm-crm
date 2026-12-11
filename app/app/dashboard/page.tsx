@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
+import { tagDeIdioma } from "@/lib/i18n/datas";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { COLUNAS_DA_NEGOCIACAO, type Negociacao } from "@/lib/pdv/regras";
 import { createClient } from "@/lib/supabase/server";
@@ -21,12 +22,29 @@ function isoDiasAtras(dias: number): string {
   return new Date(Date.now() - dias * 24 * 3600 * 1000).toISOString();
 }
 
+const FUSO_DA_LOJA = "America/Sao_Paulo";
+
+/** "Bom dia" / "Boa tarde" / "Boa noite" pela hora da loja, não a do servidor. */
+function saudacaoDaHora(agora: Date, t: (texto: string) => string): string {
+  const hora = Number(
+    new Intl.DateTimeFormat("en-US", {
+      hour: "numeric",
+      hourCycle: "h23",
+      timeZone: FUSO_DA_LOJA,
+    }).format(agora),
+  );
+  if (hora >= 5 && hora < 12) return t("Bom dia");
+  if (hora >= 12 && hora < 18) return t("Boa tarde");
+  return t("Boa noite");
+}
+
 export default async function DashboardPage() {
   const user = await requireAuth();
   const t = (texto: string) => traduzir(texto, user.idioma);
   const activeOrg = await resolveActiveOrg(user);
   if (!activeOrg) redirect("/app/settings/profile");
 
+  const agora = new Date();
   const supabase = await createClient();
   const desde = isoDiasAtras(32);
   const [negociacoes, veiculos, contatos] = await Promise.all([
@@ -58,7 +76,13 @@ export default async function DashboardPage() {
       negociacoes={(negociacoes.data ?? []) as unknown as Negociacao[]}
       estoque={estoque}
       totalDeContatos={contatos.count ?? 0}
-      titulo={t("Dashboard")}
+      saudacao={saudacaoDaHora(agora, t)}
+      dataDeHoje={new Intl.DateTimeFormat(tagDeIdioma(user.idioma), {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        timeZone: FUSO_DA_LOJA,
+      }).format(agora)}
     />
   );
 }

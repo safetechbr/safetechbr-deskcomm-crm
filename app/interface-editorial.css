@@ -181,7 +181,9 @@ html[data-interface="editorial"] .editorial-panel {
   html[data-interface="editorial"] main :where(h1) {
     font-size: 1.75rem;
   }
+  /* Dois cartões por linha no celular: menos respiro, mesma leitura. */
   html[data-interface="editorial"] .editorial-metric {
-    padding: 20px;
+    padding: 16px;
+    border-radius: 20px;
   }
 }
