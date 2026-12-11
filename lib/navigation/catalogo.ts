@@ -1183,6 +1183,19 @@ export const NAV_CATALOG = [
     minRole: "manager",
   },
   {
+    // De onde os clientes vêm (anúncio, campanha, link): dar nome, cor, juntar as
+    // que são a mesma e desativar. Mesmo critério das etiquetas: quem arruma o
+    // vocabulário é o gerente; nada aqui apaga conversa nem muda dinheiro.
+    href: "/app/settings/origens",
+    label: "Origens dos clientes",
+    description:
+      "De onde seus clientes vêm: dê nome aos anúncios, escolha cores e junte origens que são a mesma.",
+    icon: "Megaphone",
+    group: "organizacao",
+    section: "Sua empresa",
+    minRole: "manager",
+  },
+  {
     // A área única dos recursos opcionais (pedido do mantenedor, doc 73/80):
     // tudo o que a empresa pode ligar, com o estado e o caminho até a tela onde
     // se liga. Só leitura — quem liga continua sendo a tela do assunto.

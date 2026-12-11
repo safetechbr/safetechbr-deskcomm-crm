@@ -28,8 +28,10 @@ export function OrigemDoContato({ contactId }: { contactId: string }) {
   const trocar = useTrocarOrigemDoContato(contactId);
   const podeTrocar = roleAtLeast(activeOrg?.role, "agent");
 
-  const lista = Array.isArray(origens) ? origens : [];
+  const todas = Array.isArray(origens) ? origens : [];
   const origemId = atual?.origem_id ?? null;
+  // Desativada não se oferece para troca nova, mas a que o cliente já tem continua visível.
+  const lista = todas.filter((o) => o.ativa || o.id === origemId);
   const nomeAtual = lista.find((o) => o.id === origemId)?.nome;
   // Sem nenhuma origem no catálogo e nenhuma no contato, não há o que escolher.
   if (lista.length === 0 && origemId == null) return null;

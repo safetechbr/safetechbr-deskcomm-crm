@@ -1342,6 +1342,10 @@ export const AUDIT_ACTIONS = [
   // A origem do contato (anúncio, campanha, frase) foi trocada ou tirada À MÃO
   // na tela da conversa; a automática do etiquetador não passa por aqui.
   "contacts.origem_changed",
+  // Configurações › Origens dos clientes: renomear, pintar, ativar/desativar e
+  // juntar duas origens (a junção move os clientes para a de destino).
+  "contact_origins.updated",
+  "contact_origins.merged",
   // B1 (spec 24): a prévia da abordagem de prospecção foi GRAVADA no candidato
   // (`data.previa`) para o tick reusar — deixou de ser somente leitura, logo
   // tem trilha. `resource_id` = o candidato; o TEXTO não entra no metadata.
