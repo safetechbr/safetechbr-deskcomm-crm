@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render as renderCru, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -118,6 +118,14 @@ beforeEach(() => {
  * o botão existe e funciona com a conversa SEM dono, e continua existindo com a
  * conversa já assumida por outra pessoa (onde ele é o gesto de reatribuir).
  */
+/** O bloco nasce recolhido; os testes de ação o abrem, como o atendente faria. */
+function render(ui: React.ReactElement) {
+  const r = renderCru(ui);
+  const alternar = screen.getByTestId("acoes-da-conversa-alternar");
+  if (alternar.getAttribute("aria-expanded") === "false") fireEvent.click(alternar);
+  return r;
+}
+
 describe("AcoesDaConversa — 'Assumir' é a saída da trava (#3012)", () => {
   it("aparece e assume numa conversa SEM dono", async () => {
     const user = userEvent.setup();
@@ -266,18 +274,18 @@ describe("AcoesDaConversa — busca dentro da conversa (#1793)", () => {
 });
 
 describe("AcoesDaConversa — bloco recolhível", () => {
-  it("recolhe e expande o corpo, e lembra a escolha", async () => {
+  it("nasce recolhido, expande ao clicar e NÃO lembra a escolha", async () => {
     const user = userEvent.setup();
-    const { unmount } = render(<AcoesDaConversa conversation={conversa("open")} />);
+    const { unmount } = renderCru(<AcoesDaConversa conversation={conversa("open")} />);
     const alternar = screen.getByTestId("acoes-da-conversa-alternar");
-    expect(alternar).toHaveAttribute("aria-expanded", "true");
-
-    await user.click(alternar);
     expect(alternar).toHaveAttribute("aria-expanded", "false");
     expect(document.getElementById("acoes-da-conversa-corpo")).toHaveAttribute("hidden");
 
+    await user.click(alternar);
+    expect(alternar).toHaveAttribute("aria-expanded", "true");
+
     unmount();
-    render(<AcoesDaConversa conversation={conversa("open")} />);
+    renderCru(<AcoesDaConversa conversation={conversa("open")} />);
     expect(screen.getByTestId("acoes-da-conversa-alternar")).toHaveAttribute(
       "aria-expanded",
       "false",

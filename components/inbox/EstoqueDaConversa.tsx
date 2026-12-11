@@ -10,7 +10,6 @@ import { bloqueioDoVeiculo, reservaAtiva, type ReservaDeVeiculo } from "@/lib/ve
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { useBlocoRecolhivel } from "@/hooks/inbox/useBlocoRecolhivel";
 import { CaretDown, CaretRight } from "@/lib/ui/icons";
 import { useEnvioDeVeiculo } from "@/hooks/inbox/useEnvioDeVeiculo";
 import { useT } from "@/hooks/i18n/useT";
@@ -43,7 +42,6 @@ const MODOS: Array<{ id: ModoDeEnvio; rotulo: string }> = [
   { id: "preco", rotulo: "Só preço" },
 ];
 
-const CHAVE_RECOLHIDO = "deskcomm:inbox:estoque-da-conversa:recolhido";
 
 /**
  * "Estoque" no painel lateral da conversa: bloco recolhível (recolhido de
@@ -57,7 +55,8 @@ const CHAVE_RECOLHIDO = "deskcomm:inbox:estoque-da-conversa:recolhido";
  */
 export function EstoqueDaConversa({ conversationId }: { conversationId: string }) {
   const t = useT();
-  const [recolhido, definirRecolhido] = useBlocoRecolhivel(CHAVE_RECOLHIDO, true);
+  // Sempre nasce recolhido: abrir uma conversa começa fechado, sem lembrar a escolha anterior.
+  const [recolhido, definirRecolhido] = useState(true);
   const Seta = recolhido ? CaretRight : CaretDown;
   return (
     <section

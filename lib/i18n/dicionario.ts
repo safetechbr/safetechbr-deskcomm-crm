@@ -13494,7 +13494,7 @@ export const DICIONARIO: Traducoes = {
   "O áudio fica na biblioteca e entra no Inbox na fila de anexos, como o `/`.": {
     es: "El audio queda en la biblioteca y entra en el Inbox en la cola de adjuntos, como el `/`.",
   },
-  "Respostas rápidas: o texto cai no campo editável do Inbox; a imagem e o áudio entram na fila de anexos, com prévia, e você revisa antes de enviar.":
+  "Respostas rápidas: o texto cai no campo editável do Inbox; a imagem, o áudio e o vídeo entram na fila de anexos, com prévia, e você revisa antes de enviar.":
     {
       es: "Respuestas rápidas: el texto cae en el campo editable del Inbox; la imagen y el audio entran en la cola de adjuntos, con vista previa, y tú revisas antes de enviar.",
     },
@@ -23317,6 +23317,18 @@ export const DICIONARIO: Traducoes = {
   Vendedor: { es: "Vendedor" },
   "Veículo da troca": { es: "Vehículo del canje" },
   "dados do veículo na coluna do meio": { es: "datos del vehículo en la columna del medio" },
+  "Foto": { es: "Foto" },
+  "Digitando…": { es: "Escribiendo…" },
+  "Gravando áudio…": { es: "Grabando audio…" },
+  "Buscar resposta": { es: "Buscar respuesta" },
+  "Envio cancelado.": { es: "Envío cancelado." },
+  "Nenhuma resposta rápida. Crie em Templates.": { es: "Ninguna respuesta rápida. Créala en Plantillas." },
+  "A mídia precisa ser JPG, PNG, vídeo MP4 ou áudio (OGG, MP3, AAC, AMR ou WAV).": { es: "El medio debe ser JPG, PNG, video MP4 o audio (OGG, MP3, AAC, AMR o WAV)." },
+  "Escolha um arquivo de vídeo para a resposta rápida.": { es: "Elige un archivo de video para la respuesta rápida." },
+  "Arquivo de vídeo": { es: "Archivo de video" },
+  "Vídeo da resposta rápida": { es: "Video de la respuesta rápida" },
+  "Vídeo atual mantido. Escolha outro arquivo para substituir.": { es: "Video actual conservado. Elige otro archivo para reemplazarlo." },
+  "MP4, até 16 MB. O vídeo sai direto na conversa, sem espera.": { es: "MP4, hasta 16 MB. El video sale directo en la conversación, sin espera." },
 };
 
 /**

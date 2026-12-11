@@ -5,6 +5,7 @@ import { RoteirosDoContato } from "@/components/contacts/RoteirosDoContato";
 import { AcoesDaConversa } from "./AcoesDaConversa";
 import { EstoqueDaConversa } from "./EstoqueDaConversa";
 import { OrigemDoContato } from "./OrigemDoContato";
+import { RespostasRapidasDaConversa } from "./RespostasRapidasDaConversa";
 import {
   AnuncioDoContato,
   type AnuncioDeOrigem,
@@ -1089,6 +1090,7 @@ export function CRMSidePanel({
         termoDaBusca={termoDaBusca}
         onAbrirConversa={onAbrirConversa}
       />
+      <RespostasRapidasDaConversa key={`respostas-${conversation.id}`} conversation={conversation} />
       <EstoqueDaConversa key={`estoque-${conversation.id}`} conversationId={conversation.id} />
       <section className="rounded-lg border border-border bg-surface">
         <button

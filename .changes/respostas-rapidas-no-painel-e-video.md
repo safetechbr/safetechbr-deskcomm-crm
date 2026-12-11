@@ -1,0 +1,7 @@
+---
+impacto: capacidade_nova
+secao: adicionado
+titulo: Respostas rápidas no painel da conversa, com envio em dois cliques e vídeo
+---
+
+A Central de Mensagens ganha o bloco Respostas rápidas no painel lateral, abaixo de Ações da conversa. Escolha a resposta e confirme para enviar: texto sai com "digitando…" e áudio com "gravando áudio…" pelo tempo proporcional ao conteúdo (no máximo 8 e 10 segundos, com botão Cancelar), e foto e vídeo saem na hora. As respostas rápidas agora aceitam vídeo MP4 de até 16 MB, cadastrado em Templates. Ações da conversa e Estoque passam a abrir sempre recolhidos.

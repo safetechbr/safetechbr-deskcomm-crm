@@ -407,6 +407,8 @@ export interface ChannelAdapter {
     sessionRef: string;
     recipient: string;
     inboundExternalId: string | null;
+    /** `recording` acende "gravando áudio…"; ausente vale `typing`. Canal que não distingue ignora. */
+    modo?: "typing" | "recording";
   }): Promise<void>;
 
   /**

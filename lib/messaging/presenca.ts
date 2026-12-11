@@ -61,12 +61,22 @@ export interface SinalizarDigitandoInput {
    */
   organizationId: string;
   conversationId: string;
+  /** `recording` = "gravando áudio…" (resposta rápida em áudio). Ausente = "digitando…". */
+  modo?: "typing" | "recording";
 }
+
+/** O que aconteceu com o pedido de presença — só para diagnóstico; quem chama pode ignorar. */
+export type DesfechoDaPresenca =
+  | "enviado"
+  | "sem_conversa"
+  | "sessao_fora_do_ar"
+  | "canal_sem_presenca"
+  | "sem_destinatario";
 
 export async function sinalizarDigitando(
   supabase: SupabaseClient,
   input: SinalizarDigitandoInput,
-): Promise<void> {
+): Promise<DesfechoDaPresenca> {
   const { data } = await supabase
     .from("conversations")
     .select(
@@ -78,17 +88,17 @@ export async function sinalizarDigitando(
     .maybeSingle();
 
   const conversa = data as unknown as ConversaParaPresenca | null;
-  if (!conversa) return;
+  if (!conversa) return "sem_conversa";
 
   const sessao = conversa.channel_sessions;
   // Sessão fora do ar: o canal recusaria de qualquer forma, e perguntar custa
   // uma ida à rede dentro do caminho de resposta ao cliente.
-  if (!sessao || sessao.status !== SESSAO_SAUDAVEL) return;
+  if (!sessao || sessao.status !== SESSAO_SAUDAVEL) return "sessao_fora_do_ar";
 
   const adapter = getAdapter(sessao.provider ?? DEFAULT_CHANNEL_PROVIDER);
   // Testa a presença do método — nunca pergunta QUAL provider é (invariante 1
   // da doutrina de restrição de canal).
-  if (!adapter.signalTyping) return;
+  if (!adapter.signalTyping) return "canal_sem_presenca";
 
   const recipient = adapter.resolveRecipient({
     isGroup: conversa.is_group,
@@ -97,14 +107,16 @@ export async function sinalizarDigitando(
     waIdentity: conversa.contacts?.wa_identity,
     waLid: conversa.contacts?.wa_lid,
   });
-  if (!recipient) return;
+  if (!recipient) return "sem_destinatario";
 
   await adapter.signalTyping({
     organizationId: input.organizationId,
     sessionRef: resolveSessionRef(sessao),
     recipient,
     inboundExternalId: await ultimaMensagemDoCliente(supabase, input),
+    modo: input.modo,
   });
+  return "enviado";
 }
 
 /**

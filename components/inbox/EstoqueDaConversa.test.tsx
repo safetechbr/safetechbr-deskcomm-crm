@@ -51,7 +51,7 @@ describe("EstoqueDaConversa", () => {
       "aria-expanded",
       "true",
     );
-    expect(localStorage.getItem("deskcomm:inbox:estoque-da-conversa:recolhido")).toBe("0");
+    
   });
 });
 

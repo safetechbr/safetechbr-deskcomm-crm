@@ -40,7 +40,7 @@ import { midiaDeAudioDe, type MidiaDeTemplate } from "@/lib/templates/midias";
  * da barra). Não espelha coluna nenhuma do banco de propósito: o que existe no
  * dado é a mídia; o tipo é a LEITURA dela.
  */
-export const TIPOS_DE_RECURSO = ["texto", "audio"] as const;
+export const TIPOS_DE_RECURSO = ["texto", "audio", "video"] as const;
 export type TipoDeRecurso = (typeof TIPOS_DE_RECURSO)[number];
 
 /**

@@ -282,7 +282,12 @@ export const metaCloudAdapter: ChannelAdapter = {
    * LANÇA, como manda o contrato: quem decide engolir é quem chama.
    */
   async signalTyping(
-    input: ChannelTenantScope & { sessionRef: string; recipient: string; inboundExternalId: string | null },
+    input: ChannelTenantScope & {
+      sessionRef: string;
+      recipient: string;
+      inboundExternalId: string | null;
+      modo?: "typing" | "recording";
+    },
   ): Promise<void> {
     if (!input.inboundExternalId) return;
     const creds = await resolveMetaCreds(createAdminClient(), {
