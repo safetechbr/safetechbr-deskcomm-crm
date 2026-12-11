@@ -1,5 +1,7 @@
 "use client";
 import { EditorRegularizacao } from "@/components/pdv/dados-do-contrato";
+import { VistoriaDeEntrada } from "@/components/veiculos/vistoria-de-entrada";
+import type { Vistoria } from "@/lib/pdv/laudo-vistoria";
 import { reservaAtiva } from "@/lib/veiculos/reservas";
 import { pendenteNoRenave, type RenaveDoVeiculo } from "@/lib/renave/situacao";
 import { BlocoRenave } from "./_renave";
@@ -353,6 +355,7 @@ function FormularioDoVeiculo({
   const [r, setR] = React.useState<Rascunho>(() => (veiculo ? doVeiculo(veiculo) : VAZIO));
   const [condicao, setCondicao] = React.useState(veiculo?.condicao ?? "");
   const [regularizacao, setRegularizacao] = React.useState(veiculo?.regularizacao ?? []);
+  const [vistoriaEntrada, setVistoriaEntrada] = React.useState<Vistoria | null>(veiculo?.vistoria_entrada ?? null);
   const [ocupado, setOcupado] = React.useState(false);
   const [consultandoPlaca, setConsultandoPlaca] = React.useState(false);
   const [excluindo, setExcluindo] = React.useState(false);
@@ -478,7 +481,7 @@ function FormularioDoVeiculo({
 
   async function salvar() {
     const corpo = corpoDe(r);
-    if (!("erro" in corpo)) { corpo.condicao = condicao || null; corpo.regularizacao = regularizacao; }
+    if (!("erro" in corpo)) { corpo.condicao = condicao || null; corpo.regularizacao = regularizacao; corpo.vistoria_entrada = vistoriaEntrada; }
     if ("erro" in corpo) {
       toast.error(t(corpo.erro as string));
       return;
@@ -734,6 +737,7 @@ function FormularioDoVeiculo({
             </select>
           </label>
           <div className="sm:col-span-2"><EditorRegularizacao valor={regularizacao} onChange={setRegularizacao} /></div>
+          <div className="sm:col-span-2"><VistoriaDeEntrada valor={vistoriaEntrada} onChange={setVistoriaEntrada} km={numeroOuNulo(r.km)} disabled={ocupado} /></div>
           <label className="text-sm sm:col-span-2">
             {t("Opcionais")}
             <textarea
