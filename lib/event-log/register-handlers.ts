@@ -32,6 +32,7 @@ import { conversaoDeCliqueMetaHandler } from "@/lib/conversoes/clique-meta.handl
 import { conversaoDeVendaHandler } from "@/lib/conversoes/envio.handler";
 import { avisoDeEtapaHandler } from "@/lib/leads/aviso-de-etapa.handler";
 import { avisoAoDonoDaCarteira } from "@/lib/carteira/aviso-ao-dono";
+import { etiquetadorDeOrigemHandler } from "@/lib/origem/etiquetador.handler";
 import { comandaDoGanhoHandler } from "@/lib/financeiro/comanda-do-ganho.handler";
 import { avisoDeCasoAoSuporteHandler } from "@/lib/escalacao/aviso-ao-suporte.handler";
 import { avisoDePropostaNoWhatsAppHandler } from "@/lib/propostas/aviso-no-whatsapp.handler";
@@ -69,6 +70,8 @@ export function ensureHandlersRegistered(): void {
   // push ao responsável), ao lado do outro consumidor que só escreve, e antes
   // de tudo que sai por rede de terceiro.
   registerHandler(avisoAoDonoDaCarteira);
+  // Origem do contato (anúncio/campanha/frase), primeiro toque — migration 9710.
+  registerHandler(etiquetadorDeOrigemHandler);
   registerHandler(followupGatilhoLeadHandler);
   registerHandler(followupGatilhoCasoHandler);
   // O caso aberto na Central, na hora — escrita curta no banco (um item), ao
