@@ -262,7 +262,10 @@ describe("troca de aba ou de busca NÃO reaproveita a lista anterior (#2366)", (
     pintar({ comando: ["aguardando"] });
     await waitFor(() => expect(chamadas).toHaveLength(2));
 
-    expect(screen.queryByText("todas-1"), "linha da aba anterior na aba nova").not.toBeInTheDocument();
+    expect(
+      screen.queryByText("todas-1"),
+      "linha da aba anterior na aba nova",
+    ).not.toBeInTheDocument();
     expect(esqueleto()).toBeGreaterThan(0);
 
     await entregar(1, ["fila-1"]);
@@ -284,3 +287,11 @@ describe("troca de aba ou de busca NÃO reaproveita a lista anterior (#2366)", (
     expect(esqueleto()).toBeGreaterThan(0);
   });
 });
+
+// A lista lê o catálogo de origens (selo) e, para isso, a organização ativa.
+vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useAuth: () => ({ activeOrg: { orgId: "o1", role: "manager" } }),
+}));
+vi.mock("@/hooks/inbox/useContactOrigins", () => ({
+  useContactOrigins: () => ({ data: [] }),
+}));
