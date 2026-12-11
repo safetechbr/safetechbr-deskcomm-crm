@@ -68,7 +68,7 @@ export function ZonaDePerigoDaOrganizacao({ displayName }: Props) {
   return (
     <Card
       data-testid="zona-de-perigo"
-      className="max-w-2xl space-y-4 border-destructive/40 p-6"
+      className="w-full space-y-4 border-destructive/40 p-4 sm:p-6"
     >
       <div>
         <h2 className="text-base font-semibold tracking-tight text-destructive">

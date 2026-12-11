@@ -1,7 +1,7 @@
 "use client";
 import { EditorDaEmpresa, EditorDosPrazos, EditorDoRepresentante } from "@/components/pdv/dados-do-contrato";
 import { configuracaoContratoSchema } from "@/lib/pdv/modelo-contrato";
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -45,6 +45,32 @@ export function TenantForm({ initial, onSave, onSaved }: Props) {
   const [form, setForm] = useState<TenantInput>(initial);
   const [isPending, startTransition] = useTransition();
 
+  // O que a seção "Dados da empresa para contratos" MOSTRA enquanto se digita.
+  //
+  // O schema aplica `trim()` aos textos — certo para GRAVAR, e é o que `handleSubmit` faz
+  // com o `tenantSchema`. Aplicado a cada render, porém, apagava o espaço no instante em que
+  // era digitado ("Conjunto " voltava a "Conjunto"), e nenhum campo desta seção aceitava mais
+  // de uma palavra ("Conjunto Habitacional" era impossível). Por isso o texto cru, como foi
+  // digitado, passa por cima do valor aparado; as pontas só são aparadas ao salvar.
+  const brutos = Object.fromEntries(
+    Object.entries(form.dados_contrato ?? {}).filter(([, v]) => typeof v === "string"),
+  );
+  const contrato = {
+    ...configuracaoContratoSchema.parse(form.dados_contrato ?? {}),
+    ...brutos,
+  } as ReturnType<typeof configuracaoContratoSchema.parse>;
+
+  // O atalho do PDV ("Dados da loja" incompletos) chega aqui com `#dados-da-empresa-contrato`:
+  // a seção vem recolhida, então abre e rola até ela. Sem o `#`, nada muda para ninguém.
+  const secaoDoContrato = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (window.location.hash !== "#dados-da-empresa-contrato") return;
+    const secao = secaoDoContrato.current;
+    if (!secao) return;
+    secao.open = true;
+    secao.scrollIntoView({ block: "start" });
+  }, []);
+
   // O rótulo do nome legal e do número da empresa vem do PERFIL DO PAÍS
   // (issue #1946, item 4): a mesma troca de país que muda o documento do
   // contato muda estes dois rótulos. Escrevê-los aqui em duro mostrava
@@ -73,9 +99,12 @@ export function TenantForm({ initial, onSave, onSaved }: Props) {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="max-w-2xl">
-      <Card className="space-y-4 p-6">
-        <div className="grid grid-cols-2 gap-4">
+    // `@container`: as colunas respondem à LARGURA DO FORMULÁRIO (que cresce até o `max-w-7xl` da página),
+    // não à da janela — a barra lateral do app já come ~250px, e a janela diz pouco sobre o
+    // espaço que sobra. Em tela estreita tudo empilha em 1 coluna.
+    <form onSubmit={handleSubmit} className="@container w-full max-sm:-mx-2 max-sm:w-[calc(100%+1rem)]">
+      <Card className="space-y-4 p-3 sm:p-6">
+        <div className="grid grid-cols-1 gap-4 @xl:grid-cols-2 @4xl:grid-cols-3">
           <div className="space-y-2">
             <Label htmlFor="display_name">{t("Nome de exibição")}</Label>
             <Input
@@ -103,7 +132,7 @@ export function TenantForm({ initial, onSave, onSaved }: Props) {
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="dpo_email">{t("DPO email")}</Label>
+            <Label htmlFor="dpo_email">{t("E-mail da loja")}</Label>
             <Input
               id="dpo_email"
               type="email"
@@ -260,15 +289,29 @@ export function TenantForm({ initial, onSave, onSaved }: Props) {
           </div>
         </div>
 
-        <details className="space-y-4 rounded-xl border p-4">
+        <details
+          ref={secaoDoContrato}
+          id="dados-da-empresa-contrato"
+          className="space-y-4 rounded-none border-y px-0 py-3 @xl:rounded-xl @xl:border @xl:p-4"
+        >
           <summary className="cursor-pointer font-medium">Dados da empresa para contratos de veículos</summary>
           <p className="text-sm text-muted-foreground">Razão social, nome de exibição e CNPJ vêm dos campos acima. Os dados abaixo preenchem os novos contratos e podem ser revisados em cada negociação.</p>
-          <EditorDaEmpresa valor={configuracaoContratoSchema.parse(form.dados_contrato ?? {})}
-            onChange={(v) => set("dados_contrato", { ...configuracaoContratoSchema.parse(form.dados_contrato ?? {}), ...v })} somenteComplemento />
-          <EditorDoRepresentante valor={configuracaoContratoSchema.parse(form.dados_contrato ?? {})}
-            onChange={(v) => set("dados_contrato", { ...configuracaoContratoSchema.parse(form.dados_contrato ?? {}), ...v })} />
-          <EditorDosPrazos valor={configuracaoContratoSchema.parse(form.dados_contrato ?? {})}
-            onChange={(v) => set("dados_contrato", { ...configuracaoContratoSchema.parse(form.dados_contrato ?? {}), ...v })} />
+          {/* Os editores são os MESMOS do PDV (grade de 2 colunas pela janela). Aqui, num
+              formulário largo, a grade passa a seguir o espaço do formulário: 9 campos do
+              endereço em 3 colunas, os 4 do representante em 4. O PDV não é tocado. */}
+          <div className="@3xl:[&_.grid]:grid-cols-3">
+            <EditorDaEmpresa valor={contrato}
+              onChange={(v) => set("dados_contrato", { ...contrato, ...v })} somenteComplemento />
+          </div>
+          <div className="@3xl:[&_.grid]:grid-cols-4">
+            <EditorDoRepresentante valor={contrato}
+              onChange={(v) => set("dados_contrato", { ...contrato, ...v })} />
+          </div>
+          {/* Os prazos vêm em 3 colunas pela janela; em formulário estreito, empilham. */}
+          <div className="@max-xl:[&_.grid]:grid-cols-1">
+            <EditorDosPrazos valor={contrato}
+              onChange={(v) => set("dados_contrato", { ...contrato, ...v })} />
+          </div>
           <p className="text-sm text-muted-foreground">As cláusulas do contrato são fixas, do modelo do produto. Condições de uma operação específica entram na cláusula especial, no PDV.</p>
         </details>
         <div className="flex sm:justify-end">

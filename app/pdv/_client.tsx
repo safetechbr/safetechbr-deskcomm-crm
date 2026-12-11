@@ -1344,7 +1344,15 @@ function irAoCampo(f: FaltaParaConcluir) {
     // A chave é procurada na página inteira (os dados da loja moram fora do setor); sem
     // campo dela na tela, o destaque fica no setor da pendência, nunca em outro.
     const naPagina = chave ? document.querySelector(`[data-campo="${CSS.escape(chave)}"]`) : null;
-    const alvo = naPagina ? acharCampo(document, chave) : ancora ? acharCampo(ancora) : null;
+    // Os dados da loja (`empresa.*`) não se preenchem no PDV: moram em Configurações ›
+    // Empresa. Sem campo na tela, a pendência leva ao ATALHO — e não ao primeiro campo vazio
+    // do setor, que seria um campo sem relação com ela (o do representante).
+    const atalhoDaLoja =
+      !naPagina && f.onde === "empresa"
+        ? document.querySelector<HTMLElement>('[data-testid="pdv-loja-atalho"]')
+        : null;
+    const alvo =
+      atalhoDaLoja ?? (naPagina ? acharCampo(document, chave) : ancora ? acharCampo(ancora) : null);
     if (alvo) destacarCampo(alvo);
   }, 60);
 }

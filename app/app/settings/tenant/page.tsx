@@ -73,7 +73,9 @@ export default async function TenantSettingsPage() {
   const alineas = row ? art15DoControlador(row.settings) : null;
 
   return (
-    <div className="flex h-full flex-col gap-6 p-6">
+    // Laterais menores no celular (12px) e uma margem de respiro no computador; o conteúdo é
+    // que ganha largura (cada formulário limita a sua).
+    <div className="flex h-full w-full max-w-7xl flex-col gap-4 p-3 sm:gap-6 sm:p-5 lg:px-8 lg:py-6">
       <header className="ds-entra flex items-start gap-3">
         <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent">
           <IconeDoTitulo size={22} weight="duotone" aria-hidden />
@@ -110,25 +112,33 @@ export default async function TenantSettingsPage() {
           }}
         />
       )}
-      {row && alineas && alineasDoArt15Visiveis(row.country) && (
-        <Art15Form
-          pais={row.country}
-          initial={{
-            finalidades: alineas.finalidades ?? "",
-            destinatarios: alineas.destinatarios ?? "",
-            prazo_conservacao: alineas.prazo_conservacao ?? "",
-          }}
-        />
-      )}
-      {row && (
-        <InterfaceDaEmpresaForm
-          initial={row.interface_settings}
-          role={activeOrg.role}
-          camposDeCompra={camposDeCompra}
-        />
-      )}
-      {row && <TaxasDeCartaoForm initial={lerTaxasDeCartao(row.settings)} />}
-      {row && <InboxDaEmpresaForm initial={row.interface_settings} />}
+      {/*
+        Abaixo do formulário principal, em TELA LARGA, os blocos ficam lado a lado: o menu lateral
+        (o mais alto) numa coluna e as demais preferências na outra. Em tela estreita é uma coluna só.
+      */}
+      <div className="grid gap-4 sm:gap-6 xl:grid-cols-2 xl:items-start">
+        {row && (
+          <InterfaceDaEmpresaForm
+            initial={row.interface_settings}
+            role={activeOrg.role}
+            camposDeCompra={camposDeCompra}
+          />
+        )}
+        <div className="flex min-w-0 flex-col gap-4 sm:gap-6">
+          {row && alineas && alineasDoArt15Visiveis(row.country) && (
+            <Art15Form
+              pais={row.country}
+              initial={{
+                finalidades: alineas.finalidades ?? "",
+                destinatarios: alineas.destinatarios ?? "",
+                prazo_conservacao: alineas.prazo_conservacao ?? "",
+              }}
+            />
+          )}
+          {row && <TaxasDeCartaoForm initial={lerTaxasDeCartao(row.settings)} />}
+          {row && <InboxDaEmpresaForm initial={row.interface_settings} />}
+        </div>
+      </div>
       {row && <ZonaDePerigoDaOrganizacao displayName={row.display_name} />}
     </div>
   );
