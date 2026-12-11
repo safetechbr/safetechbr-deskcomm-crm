@@ -4,6 +4,7 @@ import { CartaoDaCarteira } from "@/components/contacts/CartaoDaCarteira";
 import { RoteirosDoContato } from "@/components/contacts/RoteirosDoContato";
 import { AcoesDaConversa } from "./AcoesDaConversa";
 import { EstoqueDaConversa } from "./EstoqueDaConversa";
+import { OrigemDoContato } from "./OrigemDoContato";
 import {
   AnuncioDoContato,
   type AnuncioDeOrigem,
@@ -1174,6 +1175,10 @@ export function CRMSidePanel({
           )}
         </div>
       </section>
+
+      {contactId && summaryContactId === contactId && !erro && (
+        <OrigemDoContato contactId={contactId} />
+      )}
 
       {contactId && summaryContactId === contactId && !erro && (
         <AnuncioDoContato

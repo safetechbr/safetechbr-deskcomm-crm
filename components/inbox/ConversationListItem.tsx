@@ -10,6 +10,8 @@ import { ChannelLogo } from "@/components/inbox/ChannelLogo";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { ChipDeEtiqueta } from "@/components/tags/ChipDeEtiqueta";
+import { ChipDeOrigem } from "./ChipDeOrigem";
+import type { OrigemDoCatalogo } from "@/lib/origem/catalogo";
 import { OwnerBadge } from "@/components/kanban/OwnerBadge";
 import {
   comandoDaConversa,
@@ -25,6 +27,11 @@ import { rotuloDoCanalDaConversa } from "@/lib/channels/estado";
 
 interface Props {
   conversation: ConversationWithContact;
+  /**
+   * A origem do contato, já resolvida pela lista a partir do catálogo (nome e cor).
+   * Ausente = o contato não tem origem, ou o catálogo ainda não chegou.
+   */
+  origem?: OrigemDoCatalogo | null;
   isSelected: boolean;
   onSelect: (id: string) => void;
   /** Posição 1-based na fila (G5-03). Presente só na visão Fila. */
@@ -153,6 +160,7 @@ function waitingLabel(
 
 export function ConversationListItem({
   conversation,
+  origem,
   isSelected,
   onSelect,
   queuePosition,
@@ -271,6 +279,7 @@ export function ConversationListItem({
 
   const temSelos =
     visibleTags.length > 0 ||
+    origem != null ||
     exemploMarcado ||
     ((mostrarAtendente || !!conversation.assigned_to_user_id) && comando.quem === "humano") ||
     (mostrarCanal && rotuloCanal != null) ||
@@ -453,6 +462,7 @@ export function ConversationListItem({
                 {t("Exemplo para a IA")}
               </Badge>
             )}
+            {origem && <ChipDeOrigem origem={origem} />}
             {visibleTags.map((t) => (
               <ChipDeEtiqueta key={t} tag={t} className="h-4 px-1.5 text-[10px]" />
             ))}

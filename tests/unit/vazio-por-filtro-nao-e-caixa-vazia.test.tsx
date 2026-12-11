@@ -40,7 +40,13 @@ vi.mock("@/hooks/inbox/useMarcarComoExemplo", () => ({
 
 const { ConversationList } = await import("@/components/inbox/ConversationList");
 
-function listaFalsa({ itens = [], hasNextPage = false }: { itens?: unknown[]; hasNextPage?: boolean }) {
+function listaFalsa({
+  itens = [],
+  hasNextPage = false,
+}: {
+  itens?: unknown[];
+  hasNextPage?: boolean;
+}) {
   return {
     data: { pages: [{ data: itens, meta: { has_more: hasNextPage } }] },
     isLoading: false,
@@ -67,13 +73,17 @@ afterEach(() => cleanup());
 
 describe("quais filtros a tela nomeia", () => {
   it("a ABA não entra — ela é onde o operador está, não algo a limpar", () => {
-    expect(filtrosAuxiliaresAtivos({ comando: ["aguardando"] } as ConversationsFilters)).toEqual([]);
+    expect(filtrosAuxiliaresAtivos({ comando: ["aguardando"] } as ConversationsFilters)).toEqual(
+      [],
+    );
     expect(filtrosAuxiliaresAtivos({ exclude_finished: true } as ConversationsFilters)).toEqual([]);
   });
 
   it("os quatro auxiliares entram, e só quando ligados", () => {
     expect(filtrosAuxiliaresAtivos({} as ConversationsFilters)).toEqual([]);
-    expect(filtrosAuxiliaresAtivos({ unread: true } as ConversationsFilters)).toEqual(["Não lidos"]);
+    expect(filtrosAuxiliaresAtivos({ unread: true } as ConversationsFilters)).toEqual([
+      "Não lidos",
+    ]);
     expect(
       filtrosAuxiliaresAtivos({ unread: true, tag: "urgente" } as ConversationsFilters),
     ).toEqual(["Não lidos", "Etiqueta"]);
@@ -106,3 +116,11 @@ describe("o vazio por FILTRO não se disfarça de caixa vazia", () => {
     expect(screen.queryByRole("button", { name: /Carregar mais/i })).not.toBeInTheDocument();
   });
 });
+
+// A lista lê o catálogo de origens (selo) e, para isso, a organização ativa.
+vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useAuth: () => ({ activeOrg: { orgId: "o1", role: "manager" } }),
+}));
+vi.mock("@/hooks/inbox/useContactOrigins", () => ({
+  useContactOrigins: () => ({ data: [] }),
+}));

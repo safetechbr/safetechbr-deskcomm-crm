@@ -19,6 +19,7 @@ import { CONVERSATION_TERMINAL_STATUSES } from "@/lib/schemas";
 import { orgTemAutomatico } from "@/lib/ai/agents/org-tem-automatico";
 import { comandosDaFila } from "@/lib/inbox/comando-da-conversa";
 import { aplicarMarcadores, modoDeEtiqueta } from "@/lib/inbox/marcador-da-conversa";
+import { aplicarOrigem, origemDoFiltroValida } from "@/lib/inbox/origem-do-filtro";
 import { createClient } from "@/lib/supabase/server";
 import { idsDeContatosPessoais } from "../_handler";
 
@@ -112,6 +113,9 @@ export async function GET(req: NextRequest): Promise<Response> {
   // impedir, agora pelo caminho do marcador em vez do de canal.
   const marcadores = sp.getAll("tag");
   const modo = modoDeEtiqueta(sp.get("modo")) ?? "e";
+  // A ORIGEM entra pela régua da LISTA, como o marcador: o badge conta o que a aba mostra.
+  const origemParam = sp.get("origem");
+  const origem = origemDoFiltroValida(origemParam) ? origemParam : undefined;
 
   // ⚠️ TODA contagem nasce daqui, e daqui já sai com `organization_id` E com os
   // filtros auxiliares. Herdar tira a opção de esquecer: não existe o caminho
@@ -133,6 +137,7 @@ export async function GET(req: NextRequest): Promise<Response> {
     for (const [coluna, valor] of filtrosDaAba) q = q.eq(coluna, valor);
     // O marcador entra pela régua da LISTA — a mesma função, não uma segunda.
     q = aplicarMarcadores(q, marcadores, modo);
+    q = aplicarOrigem(q, origem);
     if (pessoais.length > 0) q = q.not("contact_id", "in", `(${pessoais.join(",")})`);
     if (soNaoLidas) q = q.gt("unread_count_for_assignee", 0);
     return q;

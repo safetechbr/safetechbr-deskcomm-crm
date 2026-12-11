@@ -111,3 +111,11 @@ describe("caixa de seleção do lote da Inbox — a borda desmarcada passa 3:1 (
     conferirBorda(screen.getByTestId("selecionar-todas-visiveis"), "cabeçalho");
   });
 });
+
+// A lista lê o catálogo de origens (selo) e, para isso, a organização ativa.
+vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useAuth: () => ({ activeOrg: { orgId: "o1", role: "manager" } }),
+}));
+vi.mock("@/hooks/inbox/useContactOrigins", () => ({
+  useContactOrigins: () => ({ data: [] }),
+}));

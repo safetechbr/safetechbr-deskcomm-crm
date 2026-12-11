@@ -12,6 +12,9 @@ import { useAutomaticoAtivo } from "@/hooks/ai/useAutomaticoAtivo";
 import { useMarcarComoExemplo } from "@/hooks/inbox/useMarcarComoExemplo";
 
 import { ConversationListItem } from "./ConversationListItem";
+import { useAuth } from "@/hooks/auth/AuthProvider";
+import { useContactOrigins } from "@/hooks/inbox/useContactOrigins";
+import { origensPorId } from "@/lib/origem/catalogo";
 import { EmptyInbox } from "@/components/empty";
 import { EmptyPorFiltro } from "./EmptyPorFiltro";
 import { filtrosAuxiliaresAtivos } from "@/lib/inbox/filtros-ativos";
@@ -82,6 +85,14 @@ export function ConversationList({
   // Uma leitura por lista, compartilhada por todas as linhas (react-query dedupa
   // com o cabeçalho, que faz a mesma pergunta).
   const automaticoDaOrg = useAutomaticoAtivo();
+  // O catálogo vem UMA vez para a lista inteira (um hook por linha seriam 50
+  // assinaturas da mesma consulta); a linha só recebe a origem do seu contato.
+  const { activeOrg } = useAuth();
+  const { data: catalogoDeOrigens } = useContactOrigins(activeOrg?.orgId ?? null);
+  const origens = useMemo(
+    () => origensPorId(Array.isArray(catalogoDeOrigens) ? catalogoDeOrigens : []),
+    [catalogoDeOrigens],
+  );
 
   /**
    * O "exemplo para a IA" (#3006) mora AQUI, uma vez por lista — e não em cada
@@ -259,6 +270,7 @@ export function ConversationList({
             mostrarAtendente={mostrarAtendente}
             mostrarAutomatico={mostrarAutomatico}
             automaticoDaOrg={automaticoDaOrg.data}
+            origem={c.contacts?.origem_id ? (origens.get(c.contacts.origem_id) ?? null) : null}
             selecionado={selecionados?.has(c.id)}
             onAlternarSelecao={onAlternarSelecao}
             onAlternarExemplo={podeMarcarExemplo ? alternarExemplo : undefined}

@@ -39,6 +39,7 @@ import { PontoDaEtiqueta } from "@/components/tags/PontoDaEtiqueta";
 import { channelLabel, useChannelSessions } from "@/hooks/channels/useChannelSessions";
 import { type ModoDeEtiqueta, marcadoresEscolhidos } from "@/lib/inbox/marcador-da-conversa";
 import { useAuth } from "@/hooks/auth/AuthProvider";
+import { SeletorDeOrigem } from "./SeletorDeOrigem";
 import { useContactTagVocabulary } from "@/hooks/contacts/useContactTagVocabulary";
 import { useConversationTagVocabulary } from "@/hooks/inbox/useConversationTags";
 import { useConversationCounts } from "@/hooks/inbox/useConversationCounts";
@@ -99,6 +100,8 @@ export interface InboxFiltersValue {
   tag?: string | readonly string[];
   /** E ou OU entre as etiquetas escolhidas (#1274). `e` é o padrão. */
   tagMode?: ModoDeEtiqueta;
+  /** A origem do contato: id de uma origem do catálogo ou `sem_origem`. Ausente = todas. */
+  origem?: string;
   /** A aba "Grupos" (Task 10): manda `is_group=true` na listagem. */
   onlyGroups?: boolean;
   /**
@@ -231,6 +234,7 @@ export function InboxFilters({ value, onChange, visao, acaoDeInicio }: Props) {
     unread: value.onlyUnread,
     tag: etiquetas,
     tagMode: value.tagMode,
+    origem: value.origem,
     channel_session_id: value.channel_session_id,
   });
 
@@ -658,6 +662,11 @@ export function InboxFilters({ value, onChange, visao, acaoDeInicio }: Props) {
               </DropdownMenuContent>
             </DropdownMenu>
           )}
+
+          <SeletorDeOrigem
+            value={value.origem}
+            onChange={(origem) => onChange({ ...value, origem })}
+          />
 
           {mostrarSeletorDeAtendente && (
             <SeletorDeAtendente

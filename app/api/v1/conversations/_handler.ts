@@ -20,6 +20,7 @@ import type { Conversation } from "@/lib/types/messaging";
 import { normalizarTermoDeBusca } from "@/lib/inbox/termo-de-busca";
 import { ORDEM_DA_ESPERA, ehAFila } from "@/lib/inbox/comando-da-conversa";
 import { aplicarMarcadores } from "@/lib/inbox/marcador-da-conversa";
+import { aplicarOrigem } from "@/lib/inbox/origem-do-filtro";
 import { exigirControleDaConversa } from "@/lib/inbox/controle-da-conversa";
 
 /**
@@ -94,7 +95,7 @@ const SELECT_COLS = `
   bot_silenced_until, last_handoff_at, last_handoff_reason,
   comando_da_conversa,
   usable_for_rag,
-  contacts:contact_id (id, display_name, name, address_book_name, phone_number, is_anonymized, tags, is_blocked, is_personal, contact_type, avatar_storage_path, force_human),
+  contacts:contact_id (id, display_name, name, address_book_name, phone_number, is_anonymized, tags, is_blocked, is_personal, contact_type, avatar_storage_path, force_human, origem_id),
   channel_sessions:channel_session_id (phone_number, display_name, provider, social_platform:metadata->>social_platform)
 `;
 
@@ -286,6 +287,9 @@ export async function listConversationsHandler(
   // aqui com a lista inteira faria o TypeScript aceitar e o filtro casar o
   // ARRAY como se fosse um marcador só — lista vazia, sem erro.
   if (q.tag) query = aplicarMarcadores(query, q.tag, q.modo);
+  // A ORIGEM do contato — a mesma régua que o badge das abas aplica
+  // (`lib/inbox/origem-do-filtro.ts`), nunca um predicado escrito aqui.
+  query = aplicarOrigem(query, q.origem);
 
   // No BANCO, e não em memória: filtrar depois de paginar devolveria páginas curtas —
   // e, quando a página inteira estivesse lida, uma lista vazia que a tela apresentava
