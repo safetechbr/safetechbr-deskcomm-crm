@@ -3,6 +3,7 @@
 import { CartaoDaCarteira } from "@/components/contacts/CartaoDaCarteira";
 import { RoteirosDoContato } from "@/components/contacts/RoteirosDoContato";
 import { AcoesDaConversa } from "./AcoesDaConversa";
+import { MensagensProntasDaConversa } from "./MensagensProntasDaConversa";
 import { EstoqueDaConversa } from "./EstoqueDaConversa";
 import {
   AnuncioDoContato,
@@ -1088,6 +1089,7 @@ export function CRMSidePanel({
         termoDaBusca={termoDaBusca}
         onAbrirConversa={onAbrirConversa}
       />
+      <MensagensProntasDaConversa key={`prontas-${conversation.id}`} conversation={conversation} />
       <EstoqueDaConversa key={`estoque-${conversation.id}`} conversationId={conversation.id} />
       <section className="rounded-lg border border-border bg-surface">
         <button

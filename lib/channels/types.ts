@@ -410,6 +410,22 @@ export interface ChannelAdapter {
   }): Promise<void>;
 
   /**
+   * "gravando áudio…" (e o "parou") no aparelho do cliente — a presença que o
+   * `signalTyping` não cobre. Existe para a MENSAGEM PRONTA de áudio: o atendente
+   * dispara um áudio salvo e o cliente vê "gravando áudio…" pelo tempo do áudio, como
+   * se tivesse sido gravado na hora.
+   *
+   * OPCIONAL como os demais: o canal que não distingue (o oficial só tem "digitando")
+   * não implementa, e quem chama testa a presença do método em vez de perguntar QUAL
+   * provider é. LANÇA quando o transporte recusa — engolir é decisão de quem chama.
+   */
+  signalPresence?(input: ChannelTenantScope & {
+    sessionRef: string;
+    recipient: string;
+    presence: "typing" | "recording" | "paused";
+  }): Promise<void>;
+
+  /**
    * Troca o texto de uma mensagem que o próprio atendente já enviou.
    *
    * `externalId` é o que o CRM gravou (`messages.external_id`); `recipient` é o

@@ -185,6 +185,20 @@ export const wahaAdapter: ChannelAdapter = {
     await client.setPresence(input.sessionRef, input.recipient, "typing");
   },
 
+  /**
+   * "digitando…", "gravando áudio…" ou "parou" — a presença da mensagem pronta.
+   * Mesmo critério do `signalTyping`: sem o transporte configurado é NOOP.
+   */
+  async signalPresence(input: {
+    sessionRef: string;
+    recipient: string;
+    presence: "typing" | "recording" | "paused";
+  }): Promise<void> {
+    const client = getWahaClient();
+    if (!client) return;
+    await client.setPresence(input.sessionRef, input.recipient, input.presence);
+  },
+
   async editMessage(input: {
     sessionRef: string;
     recipient: string | null;

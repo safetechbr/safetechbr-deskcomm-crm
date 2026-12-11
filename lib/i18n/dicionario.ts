@@ -13496,8 +13496,8 @@ export const DICIONARIO: Traducoes = {
   "A mídia passou do tamanho máximo aceito.": {
     es: "El medio supera el tamaño máximo aceptado.",
   },
-  "A mídia precisa ser JPG, PNG ou áudio (OGG, MP3, AAC, AMR ou WAV).": {
-    es: "El medio debe ser JPG, PNG o audio (OGG, MP3, AAC, AMR o WAV).",
+  "A mídia precisa ser JPG, PNG, vídeo MP4 ou áudio (OGG, MP3, AAC, AMR ou WAV).": {
+    es: "El medio debe ser JPG, PNG, video MP4 o audio (OGG, MP3, AAC, AMR o WAV).",
   },
   "Este recurso não tem áudio.": { es: "Este recurso no tiene audio." },
   "Erro ao ler o recurso.": { es: "Error al leer el recurso." },
@@ -13606,19 +13606,34 @@ export const DICIONARIO: Traducoes = {
   "Agent não encontrado nesta organização.": { es: "Agente no encontrado en esta organización." },
   "Agent não tem versão para duplicar.": { es: "El agente no tiene versión para duplicar." },
   "A imagem precisa ter até 5 MB.": { es: "La imagen no debe superar los 5 MB." },
-  "Imagens (opcional)": { es: "Imágenes (opcional)" },
-  "JPG ou PNG, até 5 MB por imagem. A imagem vai junto com o texto.": {
-    es: "JPG o PNG, hasta 5 MB por imagen. La imagen va junto con el texto.",
+  "Mensagens prontas": { es: "Mensajes listos" },
+  "Nenhuma mensagem pronta ainda. Cadastre em Respostas rápidas.": {
+    es: "Aún no hay mensajes listos. Regístrelos en Respuestas rápidas.",
+  },
+  "Gravando áudio… {n}s": { es: "Grabando audio… {n}s" },
+  "Digitando… {n}s": { es: "Escribiendo… {n}s" },
+  Foto: { es: "Foto" },
+  "Enviar agora": { es: "Enviar ahora" },
+  "Vai sair sozinha, como se fosse digitada ou gravada agora. Enviar?": {
+    es: "Saldrá sola, como si se escribiera o grabara ahora. ¿Enviar?",
+  },
+  "Mensagem enviada.": { es: "Mensaje enviado." },
+  "Envio cancelado.": { es: "Envío cancelado." },
+  "Fotos e vídeos (opcional)": { es: "Fotos y videos (opcional)" },
+  "Foto JPG ou PNG, até 5 MB; vídeo MP4, até 16 MB. O texto vai junto, como legenda.": {
+    es: "Foto JPG o PNG, hasta 5 MB; video MP4, hasta 16 MB. El texto va junto, como leyenda.",
   },
   "Imagem da resposta rápida": { es: "Imagen de la respuesta rápida" },
+  "Vídeo da resposta rápida": { es: "Video de la respuesta rápida" },
   "Remover imagem": { es: "Quitar imagen" },
   "Prévia da imagem": { es: "Vista previa de la imagen" },
-  "Adicionar imagem": { es: "Agregar imagen" },
-  "Cada resposta rápida tem no máximo 5 imagens.": {
-    es: "Cada respuesta rápida admite un máximo de 5 imágenes.",
+  "Prévia do vídeo": { es: "Vista previa del video" },
+  "Adicionar foto ou vídeo": { es: "Agregar foto o video" },
+  "Cada resposta rápida tem no máximo 5 fotos ou vídeos.": {
+    es: "Cada respuesta rápida admite un máximo de 5 fotos o videos.",
   },
   Imagens: { es: "Imágenes" },
-  "A imagem precisa ser JPG ou PNG.": { es: "La imagen debe ser JPG o PNG." },
+  "A mídia precisa ser JPG, PNG ou vídeo MP4.": { es: "El medio debe ser JPG, PNG o video MP4." },
   "Imagem não encontrada.": { es: "Imagen no encontrada." },
   "As imagens mudaram. Recarregue a página.": { es: "Las imágenes cambiaron. Recargue la página." },
   "Só manager+ altera template compartilhado.": {

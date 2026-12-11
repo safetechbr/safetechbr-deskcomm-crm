@@ -20,7 +20,7 @@ vi.mock("@/lib/waha/client", async (original) => ({
 }));
 
 import { getAdapter } from "@/lib/channels";
-import { sinalizarDigitando } from "@/lib/messaging/presenca";
+import { sinalizarDigitando, sinalizarPresenca } from "@/lib/messaging/presenca";
 
 interface LinhaDeConversa {
   is_group: boolean;
@@ -216,5 +216,38 @@ describe("sinalizarDigitando — a mensagem que se está respondendo", () => {
     await sinalizarDigitando(supabaseDeTeste(), { organizationId: "org-1", conversationId: "conv-1" });
 
     expect(sinal).toHaveBeenCalledWith(expect.objectContaining({ inboundExternalId: null }));
+  });
+});
+
+describe("sinalizarPresenca (mensagem pronta)", () => {
+  it("'gravando áudio' vai para o mesmo número e endereço do envio", async () => {
+    const saiu = await sinalizarPresenca(supabaseDeTeste(), {
+      organizationId: "org-1",
+      conversationId: "conv-1",
+      presenca: "recording",
+    });
+    expect(saiu).toBe(true);
+    expect(setPresence).toHaveBeenCalledWith("sessao-do-sitio", "5527999998888@c.us", "recording");
+  });
+
+  it("'parou' também sai, e a leitura é escopada por organização", async () => {
+    await sinalizarPresenca(supabaseDeTeste(), {
+      organizationId: "org-1",
+      conversationId: "conv-1",
+      presenca: "paused",
+    });
+    expect(setPresence).toHaveBeenCalledWith("sessao-do-sitio", "5527999998888@c.us", "paused");
+    expect(filtros.conversations).toContainEqual(["organization_id", "org-1"]);
+  });
+
+  it("sessão fora do ar não chama o canal e devolve false", async () => {
+    linha!.channel_sessions!.status = "SCAN_QR_CODE";
+    const saiu = await sinalizarPresenca(supabaseDeTeste(), {
+      organizationId: "org-1",
+      conversationId: "conv-1",
+      presenca: "recording",
+    });
+    expect(saiu).toBe(false);
+    expect(setPresence).not.toHaveBeenCalled();
   });
 });
