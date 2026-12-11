@@ -77,6 +77,7 @@ export default async function DashboardPage() {
       estoque={estoque}
       totalDeContatos={contatos.count ?? 0}
       saudacao={saudacaoDaHora(agora, t)}
+      nomeDaEmpresa={activeOrg.name}
       dataDeHoje={new Intl.DateTimeFormat(tagDeIdioma(user.idioma), {
         weekday: "long",
         day: "numeric",
