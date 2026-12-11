@@ -1,3 +1,4 @@
+import { vistoriaSchema } from "@/lib/pdv/laudo-vistoria";
 import { regularizacaoSchema } from "@/lib/pdv/modelo-contrato";
 import { z } from "zod";
 
@@ -63,6 +64,8 @@ export const veiculoCreateSchema = z.object({
   renavam: textoOpcional(20),
   condicao: z.enum(["novo", "usado"]).optional().nullable(),
   regularizacao: regularizacaoSchema.optional(),
+  /** Vistoria feita na entrada do carro; a venda parte dela (ver lib/pdv/laudo-vistoria.ts). */
+  vistoria_entrada: vistoriaSchema.nullish(),
   /** Opcional na criação: sem ele, o servidor gera (ver `proximoCodigoDeVeiculo`). */
   codigo: z.string().trim().min(1).max(40).optional(),
   marca: textoOpcional(60),
@@ -86,7 +89,7 @@ export const veiculoCreateSchema = z.object({
 export const veiculoPatchSchema = veiculoCreateSchema.partial();
 
 export const COLUNAS_DO_VEICULO =
-  "id, placa, chassi, renavam, condicao, regularizacao, codigo, marca, modelo, categoria, versao, ano_fabricacao, ano_modelo, km, motor, cambio, combustivel, cor, placa_final, preco_cents, moeda, opcionais, descricao, status, fotos, video, entrada_em, vendido_em, created_at";
+  "id, placa, chassi, renavam, condicao, regularizacao, vistoria_entrada, codigo, marca, modelo, categoria, versao, ano_fabricacao, ano_modelo, km, motor, cambio, combustivel, cor, placa_final, preco_cents, moeda, opcionais, descricao, status, fotos, video, entrada_em, vendido_em, created_at";
 
 /** O que o histórico de atividades mostra do veículo, mesmo depois de excluído. */
 export function descreverVeiculo(v: unknown): { codigo?: string; modelo?: string; placa?: string | null } {
@@ -100,6 +103,7 @@ export interface Veiculo {
   renavam?: string | null;
   condicao?: "novo" | "usado" | null;
   regularizacao?: z.infer<typeof regularizacaoSchema>;
+  vistoria_entrada?: z.infer<typeof vistoriaSchema> | null;
   reserva?: import("./reservas").ReservaDeVeiculo | null;
   id: string;
   codigo: string;

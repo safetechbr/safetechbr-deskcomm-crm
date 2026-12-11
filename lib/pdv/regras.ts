@@ -14,6 +14,7 @@
  * que sair igual ao de hoje, mesmo que o cadastro mude. O banco guarda os jsonb
  * (migration 9031); este arquivo é a única definição do formato deles.
  */
+import { vistoriaSchema } from "./laudo-vistoria";
 import { contratoSchema, regularizacaoSchema, type DadosDoContrato } from "./modelo-contrato";
 import { z } from "zod";
 
@@ -166,6 +167,8 @@ export type ClienteDaNegociacao = z.infer<typeof clienteSchema>;
 const camposDoVeiculo = {
   condicao: z.enum(["novo", "usado"]).optional().nullable(),
   regularizacao: regularizacaoSchema.optional(),
+  /** Vistoria feita na compra/troca; vai para o estoque ao concluir (migration 9062). */
+  vistoria_entrada: vistoriaSchema.optional().nullable(),
   codigo: textoOpcional(40),
   marca: textoOpcional(80),
   modelo: texto(120).default(""),

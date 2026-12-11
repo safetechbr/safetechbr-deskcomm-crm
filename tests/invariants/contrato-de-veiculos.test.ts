@@ -64,6 +64,28 @@ describe("dados contratuais do estoque", () => {
       ),
     ).toBe("0");
   });
+  it("leva a vistoria de entrada da compra e da troca para o estoque", () => {
+    const compra = "fb000000-0000-4000-8000-000000000010";
+    const venda = "fb000000-0000-4000-8000-000000000011";
+    const carro = "fb000000-0000-4000-8000-000000000012";
+    const jwt = `set role authenticated;select set_config('request.jwt.claims','{"sub":"${GOV_AGENT_A}"}',false);`;
+    sql(`insert into negociacoes_de_veiculo(id,organization_id,numero,tipo,valor_cents,veiculo) values('${compra}','${GOV_ORG}',8110,'compra',100000,'{"modelo":"Comprado com vistoria","vistoria_entrada":{"data":"2026-12-01","km":42000,"itens":{"lataria":{"estado":"B"}}}}');`);
+    sql(`${jwt}select fn_concluir_negociacao_de_veiculo('${compra}');`);
+    const doComprado = `(select veiculo_id from negociacoes_de_veiculo where id='${compra}')`;
+    expect(sql(`select vistoria_entrada->>'data' from veiculos where id=${doComprado}`)).toBe("2026-12-01");
+    expect(sql(`select vistoria_entrada->'itens'->'lataria'->>'estado' from veiculos where id=${doComprado}`)).toBe("B");
+    sql(`insert into veiculos(id,organization_id,codigo,modelo) values('${carro}','${GOV_ORG}','VIST-TESTE','Carro vendido');
+      insert into negociacoes_de_veiculo(id,organization_id,numero,tipo,veiculo_id,veiculo,troca) values('${venda}','${GOV_ORG}',8111,'venda','${carro}','{"modelo":"Carro vendido"}','{"modelo":"Troca com vistoria","vistoria_entrada":{"data":"2026-12-02","km":80000}}');`);
+    sql(`${jwt}select fn_concluir_negociacao_de_veiculo('${venda}');`);
+    expect(sql(`select vistoria_entrada->>'km' from veiculos where id=(select troca_veiculo_id from negociacoes_de_veiculo where id='${venda}')`)).toBe("80000");
+    // o carro vendido não é reescrito
+    expect(sql(`select vistoria_entrada is null from veiculos where id='${carro}'`)).toBe("t");
+  });
+  it("recusa vistoria de entrada que não seja objeto", () => {
+    expect(() =>
+      sql(`insert into veiculos(organization_id,codigo,modelo,vistoria_entrada) values('${GOV_ORG}','VIST-RUIM','Ruim','[]');`),
+    ).toThrow();
+  });
   it("mantém a autorização existente para quem só pode ler", () => {
     expect(() =>
       sql(
