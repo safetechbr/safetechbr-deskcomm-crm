@@ -838,6 +838,19 @@ function ColunaVeiculo({
         regularizacao: v.regularizacao ?? [],
       },
       valor_cents: v.preco_cents,
+      // Vistoria já com a data de hoje e a km do cadastro; o vendedor só confirma (ou corrige).
+      contrato: x.contrato
+        ? {
+            ...x.contrato,
+            vistoria: {
+              hora: "",
+              vistoriador: "",
+              ...x.contrato.vistoria,
+              data: x.contrato.vistoria?.data ?? new Date().toLocaleDateString("sv-SE"),
+              ...(v.km != null ? { km: v.km } : {}),
+            },
+          }
+        : x.contrato,
     }));
     setBusca("");
   }
