@@ -6,6 +6,7 @@
  * (quando o payload entra na pipeline pós-verificação HMAC).
  */
 import { z } from "zod";
+import { origemDoFiltroValida } from "@/lib/inbox/origem-do-filtro";
 import { COMANDOS_DO_BANCO, type ComandoDoBanco } from "@/lib/inbox/comando-da-conversa";
 import {
   MAXIMO_DE_ETIQUETAS_NO_FILTRO,
@@ -420,6 +421,16 @@ export const listConversationsQuerySchema = z.object({
    * quebrar por um parâmetro inventado.
    */
   modo: z.enum(MODOS_DE_ETIQUETA).optional(),
+  /**
+   * A ORIGEM do contato (migration 9710): o id de uma origem do catálogo, ou
+   * `sem_origem` para quem nenhuma origem reconheceu. Valor fora disso é 422 — o
+   * mesmo critério do `modo`: um id mal copiado recebe erro, não uma lista
+   * inteira fingindo que o filtro está desligado.
+   */
+  origem: z
+    .string()
+    .refine(origemDoFiltroValida, { message: 'origem inválida: use o id de uma origem ou "sem_origem"' })
+    .optional(),
   /**
    * A aba "Grupos" do inbox (Task 10). `"true"`/`"false"` como STRING — vem de
    * `searchParams`, que só conhece texto — e não `z.coerce.boolean()`, que

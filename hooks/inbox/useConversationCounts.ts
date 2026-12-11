@@ -39,6 +39,8 @@ export interface FiltrosDaContagem {
   tag?: string | readonly string[];
   /** E ou OU entre as etiquetas escolhidas (#1274). `e` é o padrão. */
   tagMode?: ModoDeEtiqueta;
+  /** A origem do contato — o badge conta o MESMO que a lista mostra. */
+  origem?: string;
   channel_session_id?: string;
   /** O atendente escolhido pelo gerente — as contagens olham só as dele. */
   assigned_to?: string;
@@ -61,6 +63,7 @@ export function useConversationCounts(
   // Só `ou` viaja: `e` é o padrão, e mandar `&modo=e` num link de hoje mudaria a
   // URL sem mudar o sentido do filtro.
   if (filtros.tagMode === "ou") qs.set("modo", "ou");
+  if (filtros.origem) qs.set("origem", filtros.origem);
   if (filtros.channel_session_id) qs.set("channel_session_id", filtros.channel_session_id);
   if (filtros.assigned_to) qs.set("assigned_to", filtros.assigned_to);
   const sufixo = qs.toString();

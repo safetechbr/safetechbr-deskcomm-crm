@@ -66,6 +66,9 @@ export async function GET(req: NextRequest): Promise<Response> {
     // este filtro com a mesma regra.
     tag: url.searchParams.getAll("tag"),
     modo: url.searchParams.get("modo") ?? undefined,
+    // A ORIGEM do contato (migration 9710): id de uma origem ou `sem_origem`.
+    // A cerca `rota-le-todo-filtro-do-schema` cobra esta linha.
+    origem: url.searchParams.get("origem") ?? undefined,
     unread: url.searchParams.get("unread") ?? undefined,
     channel_session_id: url.searchParams.get("channel_session_id") ?? undefined,
     // A aba "Grupos" (Task 10) — mesma rotura que `tag`/`comando` já tiveram

@@ -1339,6 +1339,9 @@ export const AUDIT_ACTIONS = [
   // A marca foi removida: só limpa `ai_opt_out`; a conversa segue com a trava
   // de handoff de quem a pôs.
   "contacts.always_human_unmarked",
+  // A origem do contato (anúncio, campanha, frase) foi trocada ou tirada À MÃO
+  // na tela da conversa; a automática do etiquetador não passa por aqui.
+  "contacts.origem_changed",
   // B1 (spec 24): a prévia da abordagem de prospecção foi GRAVADA no candidato
   // (`data.previa`) para o tick reusar — deixou de ser somente leitura, logo
   // tem trilha. `resource_id` = o candidato; o TEXTO não entra no metadata.

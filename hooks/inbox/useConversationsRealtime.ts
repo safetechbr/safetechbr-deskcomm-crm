@@ -44,6 +44,11 @@ export interface ContactSummary {
    * atendimento aparece. Opcional: conversas em cache de antes do campo existir.
    */
   force_human?: boolean | null;
+  /**
+   * A origem do contato (migration 9710) — o id que o chip da lista troca pelo
+   * nome do catálogo. Opcional: conversas em cache de antes do campo existir.
+   */
+  origem_id?: string | null;
 }
 
 /**
@@ -121,6 +126,8 @@ export interface ConversationsFilters {
   tag?: string | readonly string[];
   /** E ou OU entre as etiquetas escolhidas (#1274). `e` é o padrão. */
   tagMode?: ModoDeEtiqueta;
+  /** A origem do contato: id de uma origem do catálogo ou `sem_origem`. */
+  origem?: string;
   /** A aba "Grupos" do inbox (Task 10). Ausente = sem filtro, mostra tudo. */
   is_group?: boolean;
 }
@@ -199,6 +206,7 @@ export function useConversationsRealtime(
       // O `modo` só sai quando é `ou`: `e` é o padrão e não precisa viajar, e um
       // `&modo=e` colado num link de hoje mudaria a URL sem mudar o sentido.
       if (filters.tagMode === "ou") qs.set("modo", "ou");
+      if (filters.origem) qs.set("origem", filters.origem);
       if (filters.is_group !== undefined) qs.set("is_group", filters.is_group ? "true" : "false");
       if (pageParam) qs.set("cursor", pageParam);
       qs.set("limit", "50");
