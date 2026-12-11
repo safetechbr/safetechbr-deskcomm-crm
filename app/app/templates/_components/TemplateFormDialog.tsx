@@ -23,6 +23,7 @@ import { apiClient } from "@/lib/api/client";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import type { MessageTemplate } from "@/hooks/inbox/useMessageTemplates";
 import { TIPOS_DE_RECURSO, type TipoDeRecurso } from "@/lib/inbox/recursos";
+import { GravadorDeAudioDaResposta } from "./GravadorDeAudioDaResposta";
 import { useUploadTemplateMedia } from "@/hooks/templates/useUploadTemplateMedia";
 import {
   MAXIMO_DE_MIDIAS,
@@ -233,9 +234,12 @@ export function TemplateFormDialog({ open, onOpenChange, canShare, template }: P
       setArquivo(null);
       return;
     }
-    // Aviso antes do upload; quem decide é a rota, pelos bytes (MP4, 16 MB).
-    if (file.type !== "video/mp4") {
-      toast.error(t("O vídeo precisa ser MP4."));
+    // Aviso antes do upload; quem decide é a rota, pelos bytes (MP4/MOV/3GP, 16 MB).
+    // O navegador às vezes deixa `file.type` vazio para .mov/.3gp: a extensão decide.
+    const ehVideoAceito =
+      /^video\/(mp4|quicktime|3gpp)$/.test(file.type) || /\.(mp4|mov|3gp)$/i.test(file.name);
+    if (!ehVideoAceito) {
+      toast.error(t("O vídeo precisa ser MP4, MOV ou 3GP."));
       return;
     }
     if (file.size > TAMANHO_MAXIMO_DO_VIDEO) {
@@ -431,7 +435,7 @@ export function TemplateFormDialog({ open, onOpenChange, canShare, template }: P
               <Input
                 id="tpl-video"
                 type="file"
-                accept=".mp4,video/mp4"
+                accept=".mp4,.mov,.3gp,video/mp4,video/quicktime,video/3gpp"
                 onChange={(e) => escolherVideo(e.target.files)}
                 required={!videoAtual}
               />
@@ -447,7 +451,7 @@ export function TemplateFormDialog({ open, onOpenChange, canShare, template }: P
               <p className="text-xs text-muted-foreground">
                 {videoAtual && !arquivo
                   ? t("Vídeo atual mantido. Escolha outro arquivo para substituir.")
-                  : t("MP4, até 16 MB. O vídeo sai direto na conversa, sem espera.")}
+                  : t("MP4, MOV (iPhone) ou 3GP, até 16 MB. O vídeo sai direto na conversa, sem espera.")}
               </p>
               <Label htmlFor="tpl-video-legenda">{t("Legenda (opcional)")}</Label>
               <Textarea
@@ -460,13 +464,14 @@ export function TemplateFormDialog({ open, onOpenChange, canShare, template }: P
             </div>
           ) : (
             <div className="space-y-2">
-              <Label htmlFor="tpl-audio">{t("Arquivo de áudio")}</Label>
+              <GravadorDeAudioDaResposta arquivo={arquivo} onGravado={setArquivo} />
+              <Label htmlFor="tpl-audio">{t("Ou escolher um arquivo de áudio")}</Label>
               <Input
                 id="tpl-audio"
                 type="file"
                 accept=".ogg,.opus,.mp3,.aac,.amr,.wav"
                 onChange={(e) => escolherAudio(e.target.files)}
-                required={!audioAtual}
+                required={!audioAtual && !arquivo}
               />
               {/* A prévia do áudio ATUAL sai da mesma rota das imagens (por
                   posição): é o arquivo que o recurso já tem em `midias`. */}

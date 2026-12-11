@@ -69,15 +69,26 @@ beforeEach(() => {
 });
 
 describe("resposta rápida de vídeo", () => {
-  it("só aceita MP4: outro formato é recusado e nada é criado", async () => {
+  it("só aceita MP4, MOV e 3GP: outro formato é recusado e nada é criado", async () => {
     abrir(null);
     fireEvent.click(screen.getByRole("button", { name: "Vídeo" }));
     fireEvent.change(screen.getByLabelText("Título"), { target: { value: "Apresentação" } });
-    escolherVideo(arquivo("filme.mov", "video/quicktime"));
+    escolherVideo(arquivo("filme.avi", "video/x-msvideo"));
     fireEvent.submit(screen.getByLabelText("Título").closest("form")!);
     await new Promise((r) => setTimeout(r, 20));
     expect(h.post).not.toHaveBeenCalled();
     expect(h.upload).not.toHaveBeenCalled();
+  });
+
+  it("aceita o MOV do iPhone, mesmo com o tipo vazio (só a extensão)", async () => {
+    abrir(null);
+    h.post.mockResolvedValue({ data: { id: TPL } });
+    h.upload.mockResolvedValue([video(1)]);
+    fireEvent.click(screen.getByRole("button", { name: "Vídeo" }));
+    fireEvent.change(screen.getByLabelText("Título"), { target: { value: "iPhone" } });
+    escolherVideo(arquivo("IMG_0001.MOV", ""));
+    fireEvent.submit(screen.getByLabelText("Título").closest("form")!);
+    await waitFor(() => expect(h.ordem).toEqual(["post", "upload:IMG_0001.MOV"]));
   });
 
   it("cria o template e sobe o MP4; a legenda vai no corpo", async () => {

@@ -114,6 +114,7 @@ export {
   Paperclip,
   Microphone,
   MicrophoneSlash,
+  Stop,
   Image as ImageIcon,
   ImageSquare,
   MusicNote,

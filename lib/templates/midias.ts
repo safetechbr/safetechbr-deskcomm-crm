@@ -57,8 +57,12 @@ export const TAMANHO_MAXIMO_DO_AUDIO = 16 * 1024 * 1024;
 /** Os áudios aceitos — o que o WhatsApp oficial entrega e reproduz. */
 export type TipoDeAudio = "audio/ogg" | "audio/mpeg" | "audio/aac" | "audio/amr" | "audio/wav";
 
-/** O vídeo aceito: MP4, o único que o WhatsApp oficial entrega e reproduz. */
-export type TipoDeVideo = "video/mp4";
+/**
+ * Os vídeos aceitos: MP4 (Samsung, Xiaomi e a maioria dos Android), MOV (o
+ * QuickTime do iPhone) e 3GP (celulares antigos). Só o MP4 e o 3GP passam
+ * direto pelo canal oficial; MOV e 3GP dependem do `convert: true` do WAHA.
+ */
+export type TipoDeVideo = "video/mp4" | "video/quicktime" | "video/3gpp";
 
 /** 16 MB: o teto de vídeo do WhatsApp oficial — o mesmo número do áudio. */
 export const TAMANHO_MAXIMO_DO_VIDEO = 16 * 1024 * 1024;
@@ -83,6 +87,8 @@ const EXTENSAO_DE: Record<TipoDeMidia, string> = {
   "audio/amr": "amr",
   "audio/wav": "wav",
   "video/mp4": "mp4",
+  "video/quicktime": "mov",
+  "video/3gpp": "3gp",
 };
 
 /** A volta: a extensão do caminho decide o mime de quem lê. */
@@ -95,6 +101,8 @@ const MIME_DA_EXTENSAO: Record<string, TipoDeMidia> = {
   amr: "audio/amr",
   wav: "audio/wav",
   mp4: "video/mp4",
+  mov: "video/quicktime",
+  "3gp": "video/3gpp",
 };
 
 /** As extensões que a rota pode ter gravado — fechadas, como o farejador. */
@@ -191,6 +199,9 @@ function farejarVideo(bytes: Uint8Array): TipoDeVideo | null {
   if (janela.length < 12 || !comecaCom(janela.subarray(4), FTYP)) return null;
   const marca = String.fromCharCode(janela[8]!, janela[9]!, janela[10]!);
   if (marca === "M4A" || marca === "M4B" || marca === "M4P") return null;
+  // Marca `qt  ` é QuickTime (.MOV do iPhone); `3gp*`/`3g2*` é 3GPP.
+  if (marca === "qt ") return "video/quicktime";
+  if (marca.startsWith("3g")) return "video/3gpp";
   return "video/mp4";
 }
 

@@ -8,7 +8,13 @@ import {
   planoDeEnvio,
   tipoDaResposta,
 } from "@/lib/inbox/envio-humanizado";
-import { farejarTipoDeMidia, tetoDaMidia, TAMANHO_MAXIMO_DO_VIDEO } from "@/lib/templates/midias";
+import {
+  extensaoDaMidia,
+  farejarTipoDeMidia,
+  mimeDaMidia,
+  tetoDaMidia,
+  TAMANHO_MAXIMO_DO_VIDEO,
+} from "@/lib/templates/midias";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const caminho = (ext: string) =>
@@ -68,6 +74,18 @@ describe("vídeo MP4 nas mídias", () => {
     expect(farejarTipoDeMidia(mp4("isom"))).toBe("video/mp4");
     expect(farejarTipoDeMidia(mp4("mp42"))).toBe("video/mp4");
     expect(farejarTipoDeMidia(mp4("M4A "))).toBeNull();
+  });
+  it("reconhece o MOV do iPhone (qt) e o 3GP", () => {
+    expect(farejarTipoDeMidia(mp4("qt  "))).toBe("video/quicktime");
+    expect(farejarTipoDeMidia(mp4("3gp4"))).toBe("video/3gpp");
+    expect(farejarTipoDeMidia(mp4("3g2a"))).toBe("video/3gpp");
+  });
+  it("grava com a extensão do tipo e o mime volta pela extensão", () => {
+    expect(extensaoDaMidia("video/quicktime")).toBe("mov");
+    expect(extensaoDaMidia("video/3gpp")).toBe("3gp");
+    expect(mimeDaMidia("a/b/c.mov")).toBe("video/quicktime");
+    expect(mimeDaMidia("a/b/c.3gp")).toBe("video/3gpp");
+    expect(tetoDaMidia("video/quicktime")).toBe(TAMANHO_MAXIMO_DO_VIDEO);
   });
   it("teto de 16 MB", () => {
     expect(tetoDaMidia("video/mp4")).toBe(TAMANHO_MAXIMO_DO_VIDEO);
