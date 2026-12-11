@@ -63,15 +63,18 @@ export function DashboardClient({
   estoque,
   totalDeContatos,
   saudacao,
+  nomeDaEmpresa,
   dataDeHoje,
 }: {
   negociacoes: Negociacao[];
   estoque: { disponivel: number; reservado: number; vendido: number };
   totalDeContatos: number;
   saudacao: string;
+  nomeDaEmpresa: string;
   dataDeHoje: string;
 }) {
   const t = useT();
+  const nomeDaLoja = nomeDaEmpresa.trim();
   const tagDeIdioma = useTagDeIdioma();
   const [periodo, setPeriodo] = React.useState<Periodo>(7);
   const [oculto, setOculto] = React.useState(false);
@@ -143,9 +146,20 @@ export function DashboardClient({
   return (
     <div className="mx-auto flex max-w-7xl flex-col gap-8">
       <header className="editorial-hero flex flex-wrap items-end justify-between gap-4">
-        <div className="min-w-0 space-y-1">
-          <h1>{saudacao}</h1>
-          <p className="text-sm text-muted-foreground first-letter:uppercase">{dataDeHoje}</p>
+        {/* A identidade do antigo "Dashboard em foco.": rótulo pequeno em cima e o
+            nome da empresa no itálico com degradê ("Boa noite, Safe Tech!"). */}
+        <div className="min-w-0 space-y-3">
+          <p className="editorial-eyebrow">{dataDeHoje}</p>
+          <h1>
+            {nomeDaLoja ? (
+              <>
+                {`${saudacao}, `}
+                <span className="editorial-flourish">{`${nomeDaLoja}!`}</span>
+              </>
+            ) : (
+              <span className="editorial-flourish">{`${saudacao}!`}</span>
+            )}
+          </h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
