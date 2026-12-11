@@ -140,7 +140,7 @@ export const ENTRADA_ACEITA = [
 ] as const;
 
 /** Roda ffmpeg; rejeita se sair diferente de zero. Injetável para teste. */
-async function runFfmpeg(args: string[], cwd: string): Promise<void> {
+export async function runFfmpeg(args: string[], cwd: string): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     const proc = spawn("ffmpeg", ["-nostdin", "-y", ...args], { cwd });
     const prazo = setTimeout(() => proc.kill("SIGKILL"), PRAZO_FFMPEG_MS);

@@ -33,6 +33,7 @@ import { traduzir } from "@/lib/i18n/dicionario";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { normalizarVideoParaMp4 } from "@/lib/templates/normalizar-video";
 import {
   BUCKET_DAS_MIDIAS,
   MAXIMO_DE_MIDIAS,
@@ -109,8 +110,9 @@ export async function POST(req: NextRequest, { params }: RouteParams): Promise<R
   if (!(file instanceof File)) {
     return fail("validation_failed", t("Campo 'file' (multipart) obrigatório."), 422, { requestId });
   }
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const tipo = farejarTipoDeMidia(bytes);
+  const bytesOriginais = new Uint8Array(await file.arrayBuffer());
+  let bytes: Uint8Array<ArrayBuffer> = bytesOriginais;
+  let tipo = farejarTipoDeMidia(bytes);
   if (!tipo) {
     return fail(
       "unsupported_media_type",
@@ -137,6 +139,16 @@ export async function POST(req: NextRequest, { params }: RouteParams): Promise<R
     );
   }
 
+  // Vídeo: guarda sempre como MP4 só com imagem e som. O .MOV do iPhone traz faixas
+  // de metadados que a conversão do WAHA (`-map 0`) não consegue pôr no MP4.
+  if (tipo.startsWith("video/")) {
+    const n = await normalizarVideoParaMp4(bytes);
+    if (n.normalizado) {
+      bytes = n.bytes;
+      tipo = "video/mp4";
+    }
+  }
+
   const caminho = `${prefixoDoTemplate(org.orgId, id)}${randomUUID()}.${extensaoDaMidia(tipo)}`;
   const admin = createAdminClient();
   const { error: erroUp } = await admin.storage
@@ -150,7 +162,7 @@ export async function POST(req: NextRequest, { params }: RouteParams): Promise<R
   const nova: MidiaDeTemplate = {
     storage_path: caminho,
     media_mime: tipo,
-    media_size_bytes: file.size,
+    media_size_bytes: bytes.length,
   };
   const { data: gravada, error: erroGrava } = await supabase
     .from("message_templates")
