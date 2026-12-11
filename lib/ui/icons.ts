@@ -94,6 +94,9 @@ export {
   ClockCountdown,
   // painéis de evolução / aprendizado
   ChartLineUp,
+  // seta de alta/baixa nos cartões do Dashboard
+  TrendUp,
+  TrendDown,
   Lightbulb,
   // theme
   Sun,
