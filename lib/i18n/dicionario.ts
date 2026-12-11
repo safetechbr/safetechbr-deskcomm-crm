@@ -46,6 +46,7 @@ export const DICIONARIO: Traducoes = {
   "Cartão de débito": { es: "Tarjeta de débito" },
   "Cartão de crédito": { es: "Tarjeta de crédito" },
   "Financiamento bancário": { es: "Financiamiento bancario" },
+  "Adicionar outro financiamento": { es: "Agregar otro financiamiento" },
   "Carta de consórcio": { es: "Carta de consorcio" },
   Boleto: { es: "Boleto bancario" },
   Cheque: { es: "Cheque" },
