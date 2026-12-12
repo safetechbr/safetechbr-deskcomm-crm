@@ -853,7 +853,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
             </p>
           </div>
         )}
-        <div className="mb-1.5 flex gap-1">
+        <div className="mb-1.5 flex min-w-0 items-center gap-1">
           <button
             type="button"
             onClick={() => setMode("reply")}
@@ -878,6 +878,15 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
           >
             {t("Nota interna")}
           </button>
+          {/* A ETAPA DO NEGÓCIO: mover o lead sem sair da resposta. Fica na linha
+              das abas, à direita, para não ganhar altura. Some sozinha quando não
+              há UM negócio aberto (ou o papel não alcança); o nome da etapa
+              encolhe com reticências quando falta largura (390px). */}
+          {mode === "reply" && (
+            <div className="ml-auto flex min-w-0">
+              <EtapaChip contactId={currentContactId} />
+            </div>
+          )}
         </div>
         {/*
           A FAIXA DA CITAÇÃO — o que o atendente escolheu responder.
@@ -930,10 +939,6 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
             usuarioId={usuarioId}
           />
         )}
-        {/* A ETAPA DO NEGÓCIO: mover o lead sem sair da resposta. Some sozinha
-            quando não há UM negócio aberto (ou o papel não alcança). Em linha
-            própria, e não ao lado do enviar, para não estourar a largura a 390px. */}
-        {mode === "reply" && <EtapaChip contactId={currentContactId} />}
         <div className="flex items-end gap-2">
           {/* O "+" existe nos DOIS modos desde a F3 da #1863: em "Nota interna"
               ele abre o mesmo menu, com as DUAS primeiras opções — foto/vídeo e

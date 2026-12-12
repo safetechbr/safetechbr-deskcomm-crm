@@ -50,7 +50,7 @@ function ChipDoNegocio({
   const { negocio, etapas, etapaAtual } = movivel;
 
   return (
-    <div className="flex" data-testid="inbox-etapa-chip-linha">
+    <div className="flex min-w-0" data-testid="inbox-etapa-chip-linha">
       <Popover open={aberto} onOpenChange={setAberto}>
         <PopoverTrigger asChild>
           <button
@@ -68,7 +68,7 @@ function ChipDoNegocio({
             <span className="truncate">{etapaAtual?.name ?? t("Sem etapa")}</span>
           </button>
         </PopoverTrigger>
-        <PopoverContent align="start" className="w-64 p-1" data-testid="inbox-etapa-lista">
+        <PopoverContent align="end" className="w-64 p-1" data-testid="inbox-etapa-lista">
           <ul role="listbox" aria-label={t("Etapas do funil")} className="max-h-72 overflow-y-auto">
             {etapas.map((e) => {
               const atual = e.id === negocio.stage_id;
