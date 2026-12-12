@@ -142,6 +142,9 @@ export const DICIONARIO: Traducoes = {
   "Já existe um veículo com esse código.": { es: "Ya existe un vehículo con ese código." },
   "O vídeo precisa ter até 16 MB.": { es: "El video debe pesar hasta 16 MB." },
   "O vídeo precisa ser MP4.": { es: "El video debe ser MP4." },
+  "O vídeo precisa ser MP4, MOV ou 3GP.": { es: "El video debe ser MP4, MOV o 3GP." },
+  "MP4, MOV (iPhone) ou 3GP, até 16 MB. O vídeo sai direto na conversa, sem espera.": { es: "MP4, MOV (iPhone) o 3GP, hasta 16 MB. El video sale directo en la conversación, sin espera." },
+  "A mídia precisa ser JPG, PNG, vídeo (MP4, MOV ou 3GP) ou áudio (OGG, MP3, AAC, AMR ou WAV).": { es: "El medio debe ser JPG, PNG, video (MP4, MOV o 3GP) o audio (OGG, MP3, AAC, AMR o WAV)." },
   "Todos os códigos de 4 dígitos estão em uso.": {
     es: "Todos los códigos de 4 dígitos están en uso.",
   },
@@ -10167,6 +10170,15 @@ export const DICIONARIO: Traducoes = {
   Legenda: { es: "Descripción" },
   "Gravar áudio": { es: "Grabar audio" },
   "Cancelar gravação": { es: "Cancelar grabación" },
+  "Gravar áudio agora": { es: "Grabar audio ahora" },
+  "Ou escolher um arquivo de áudio": { es: "O elegir un archivo de audio" },
+  "Gravando…": { es: "Grabando…" },
+  "Parar": { es: "Detener" },
+  "Parar gravação": { es: "Detener grabación" },
+  "Preparando o áudio…": { es: "Preparando el audio…" },
+  "Prévia da gravação": { es: "Vista previa de la grabación" },
+  "Gravar de novo": { es: "Grabar de nuevo" },
+  "Não consegui processar a gravação. Tente de novo.": { es: "No pude procesar la grabación. Inténtalo de nuevo." },
   "Enviar áudio": { es: "Enviar audio" },
   "Não consegui acessar o microfone. Verifique a permissão do navegador.": {
     es: "No pude acceder al micrófono. Verifica el permiso del navegador.",
@@ -13494,7 +13506,7 @@ export const DICIONARIO: Traducoes = {
   "O áudio fica na biblioteca e entra no Inbox na fila de anexos, como o `/`.": {
     es: "El audio queda en la biblioteca y entra en el Inbox en la cola de adjuntos, como el `/`.",
   },
-  "Respostas rápidas: o texto cai no campo editável do Inbox; a imagem e o áudio entram na fila de anexos, com prévia, e você revisa antes de enviar.":
+  "Respostas rápidas: o texto cai no campo editável do Inbox; a imagem, o áudio e o vídeo entram na fila de anexos, com prévia, e você revisa antes de enviar.":
     {
       es: "Respuestas rápidas: el texto cae en el campo editable del Inbox; la imagen y el audio entran en la cola de adjuntos, con vista previa, y tú revisas antes de enviar.",
     },
@@ -23317,6 +23329,18 @@ export const DICIONARIO: Traducoes = {
   Vendedor: { es: "Vendedor" },
   "Veículo da troca": { es: "Vehículo del canje" },
   "dados do veículo na coluna do meio": { es: "datos del vehículo en la columna del medio" },
+  "Foto": { es: "Foto" },
+  "Digitando…": { es: "Escribiendo…" },
+  "Gravando áudio…": { es: "Grabando audio…" },
+  "Buscar resposta": { es: "Buscar respuesta" },
+  "Envio cancelado.": { es: "Envío cancelado." },
+  "Nenhuma resposta rápida. Crie em Templates.": { es: "Ninguna respuesta rápida. Créala en Plantillas." },
+  "A mídia precisa ser JPG, PNG, vídeo MP4 ou áudio (OGG, MP3, AAC, AMR ou WAV).": { es: "El medio debe ser JPG, PNG, video MP4 o audio (OGG, MP3, AAC, AMR o WAV)." },
+  "Escolha um arquivo de vídeo para a resposta rápida.": { es: "Elige un archivo de video para la respuesta rápida." },
+  "Arquivo de vídeo": { es: "Archivo de video" },
+  "Vídeo da resposta rápida": { es: "Video de la respuesta rápida" },
+  "Vídeo atual mantido. Escolha outro arquivo para substituir.": { es: "Video actual conservado. Elige otro archivo para reemplazarlo." },
+  "MP4, até 16 MB. O vídeo sai direto na conversa, sem espera.": { es: "MP4, hasta 16 MB. El video sale directo en la conversación, sin espera." },
 };
 
 /**

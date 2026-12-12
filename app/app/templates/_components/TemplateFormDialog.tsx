@@ -23,13 +23,17 @@ import { apiClient } from "@/lib/api/client";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import type { MessageTemplate } from "@/hooks/inbox/useMessageTemplates";
 import { TIPOS_DE_RECURSO, type TipoDeRecurso } from "@/lib/inbox/recursos";
+import { GravadorDeAudioDaResposta } from "./GravadorDeAudioDaResposta";
 import { useUploadTemplateMedia } from "@/hooks/templates/useUploadTemplateMedia";
 import {
   MAXIMO_DE_MIDIAS,
   TAMANHO_MAXIMO_DA_MIDIA,
   TAMANHO_MAXIMO_DO_AUDIO,
+  TAMANHO_MAXIMO_DO_VIDEO,
   ehMidiaDeAudio,
+  ehMidiaDeVideo,
   midiaDeAudioDe,
+  midiaDeVideoDe,
   type MidiaDeTemplate,
 } from "@/lib/templates/midias";
 
@@ -130,6 +134,16 @@ export function TemplateFormDialog({ open, onOpenChange, canShare, template }: P
   );
   /** A entrada de áudio do recurso editado, se houver (#2833). */
   const audioAtual = midiaDeAudioDe(listaDa);
+  /** A entrada de vídeo do recurso editado, se houver. */
+  const videoAtual = midiaDeVideoDe(listaDa);
+  /**
+   * Áudio e vídeo são recursos de ARQUIVO ÚNICO: um arquivo, nenhuma imagem. A
+   * entrada que o recurso já tem NO MODO ATUAL — a do outro tipo conta como
+   * "sai" quando o operador troca de modo.
+   */
+  const ehArquivoUnico = tipo === "audio" || tipo === "video";
+  const unicaAtual = tipo === "audio" ? audioAtual : tipo === "video" ? videoAtual : undefined;
+  const unicaNaLinha = listaDa.find((m) => ehMidiaDeAudio(m) || ehMidiaDeVideo(m));
 
   const urlsNovas = React.useMemo(() => novas.map((file) => URL.createObjectURL(file)), [novas]);
   React.useEffect(
@@ -147,9 +161,9 @@ export function TemplateFormDialog({ open, onOpenChange, canShare, template }: P
     setShared(template ? template.owner_user_id === null : false);
     // Ausente = ligado: linha anterior à coluna (e template recém-criado) aparece.
     setMostrarNaBarra(template ? template.mostrar_na_barra !== false : true);
-    setTipo(midiaDeAudioDe(template?.midias) ? "audio" : "texto");
+    setTipo(midiaDeAudioDe(template?.midias) ? "audio" : midiaDeVideoDe(template?.midias) ? "video" : "texto");
     setArquivo(null);
-    setGravadas(((template?.midias ?? []) as MidiaDeTemplate[]).filter((m) => !ehMidiaDeAudio(m)));
+    setGravadas(((template?.midias ?? []) as MidiaDeTemplate[]).filter((m) => !ehMidiaDeAudio(m) && !ehMidiaDeVideo(m)));
     setRemovidas([]);
     setNovas([]);
   }, [open, template]);
@@ -214,6 +228,27 @@ export function TemplateFormDialog({ open, onOpenChange, canShare, template }: P
     setArquivo(file);
   }
 
+  function escolherVideo(lista: FileList | null) {
+    const file = lista?.[0] ?? null;
+    if (!file) {
+      setArquivo(null);
+      return;
+    }
+    // Aviso antes do upload; quem decide é a rota, pelos bytes (MP4/MOV/3GP, 16 MB).
+    // O navegador às vezes deixa `file.type` vazio para .mov/.3gp: a extensão decide.
+    const ehVideoAceito =
+      /^video\/(mp4|quicktime|3gpp)$/.test(file.type) || /\.(mp4|mov|3gp)$/i.test(file.name);
+    if (!ehVideoAceito) {
+      toast.error(t("O vídeo precisa ser MP4, MOV ou 3GP."));
+      return;
+    }
+    if (file.size > TAMANHO_MAXIMO_DO_VIDEO) {
+      toast.error(t("O vídeo precisa ter até 16 MB."));
+      return;
+    }
+    setArquivo(file);
+  }
+
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     // Recurso de áudio precisa de um arquivo — o novo desta edição ou o que o
@@ -221,6 +256,10 @@ export function TemplateFormDialog({ open, onOpenChange, canShare, template }: P
     // texto (o modo áudio não tem campo) nem arquivo.
     if (tipo === "audio" && !arquivo && !audioAtual) {
       toast.error(t("Escolha um arquivo de áudio para a resposta rápida."));
+      return;
+    }
+    if (tipo === "video" && !arquivo && !videoAtual) {
+      toast.error(t("Escolha um arquivo de vídeo para a resposta rápida."));
       return;
     }
     // Recurso de áudio não tem corpo: o conteúdo é o arquivo.
@@ -240,8 +279,8 @@ export function TemplateFormDialog({ open, onOpenChange, canShare, template }: P
         //    upload que falhou, o form já sabe que a imagem removida saiu — a
         //    prop ainda mostra a linha antiga.
         const listaNova: MidiaDeTemplate[] =
-          tipo === "audio" ? (arquivo ? [] : audioAtual ? [audioAtual] : []) : mantidas;
-        const conhecidas: MidiaDeTemplate[] = audioAtual ? [...gravadas, audioAtual] : gravadas;
+          ehArquivoUnico ? (arquivo ? [] : unicaAtual ? [unicaAtual] : []) : mantidas;
+        const conhecidas: MidiaDeTemplate[] = unicaNaLinha ? [...gravadas, unicaNaLinha] : gravadas;
         const sai = conhecidas.filter(
           (m) => !listaNova.some((k) => k.storage_path === m.storage_path),
         );
@@ -249,7 +288,7 @@ export function TemplateFormDialog({ open, onOpenChange, canShare, template }: P
         // inversa, um upload recusado deixava o recurso sem o áudio que
         // funcionava. A ordem remover-antes (#2526) só é necessária quando o
         // teto de 5 morderia, o que num recurso de áudio (1 + 1) não acontece.
-        if (tipo === "audio" && arquivo && conhecidas.length < MAXIMO_DE_MIDIAS) {
+        if (ehArquivoUnico && arquivo && conhecidas.length < MAXIMO_DE_MIDIAS) {
           const lista = await upload.mutateAsync({ templateId: template.id, file: arquivo });
           const nova = lista.find((m) => !conhecidas.some((k) => k.storage_path === m.storage_path));
           await update.mutateAsync({
@@ -276,16 +315,16 @@ export function TemplateFormDialog({ open, onOpenChange, canShare, template }: P
           ...(sai.length ? { midias: listaNova } : {}),
         });
         if (sai.length) {
-          setGravadas(listaNova.filter((m) => !ehMidiaDeAudio(m)));
+          setGravadas(listaNova.filter((m) => !ehMidiaDeAudio(m) && !ehMidiaDeVideo(m)));
           setRemovidas([]);
         }
         // 2) O ARQUIVO NOVO sobe pela MESMA rota das imagens (#2833): ela gera
         //    e confere o caminho, e o teto do áudio é dela. A rota devolve a
         //    lista completa já gravada.
-        const subir = tipo === "audio" ? (arquivo ? [arquivo] : []) : novas;
+        const subir = ehArquivoUnico ? (arquivo ? [arquivo] : []) : novas;
         for (const file of subir) {
           const lista = await upload.mutateAsync({ templateId: template.id, file });
-          setGravadas(lista.filter((m) => !ehMidiaDeAudio(m)));
+          setGravadas(lista.filter((m) => !ehMidiaDeAudio(m) && !ehMidiaDeVideo(m)));
           if (file === arquivo) setArquivo(null);
           setNovas((atual) => atual.filter((f) => f !== file));
         }
@@ -303,14 +342,14 @@ export function TemplateFormDialog({ open, onOpenChange, canShare, template }: P
         // upload falha — a mídia que não subiu entra pela edição, que é onde
         // ela aparece de qualquer forma.
         try {
-          const subir = tipo === "audio" ? (arquivo ? [arquivo] : []) : novas;
+          const subir = ehArquivoUnico ? (arquivo ? [arquivo] : []) : novas;
           for (const file of subir) {
             await upload.mutateAsync({ templateId: criado.data.id, file });
           }
         } catch (erro) {
           // Recurso de áudio sem o áudio não tem conteúdo nenhum: ficaria na
           // barra do Inbox como um botão vazio. Desfaz a criação.
-          if (tipo === "audio") {
+          if (ehArquivoUnico) {
             await apiClient
               .delete(`/api/v1/message-templates/${criado.data.id}`)
               .catch(showApiError);
@@ -334,7 +373,7 @@ export function TemplateFormDialog({ open, onOpenChange, canShare, template }: P
         <DialogHeader>
           <DialogTitle>{isEdit ? t("Editar resposta rápida") : t("Nova resposta rápida")}</DialogTitle>
           <DialogDescription>
-            {t("Respostas rápidas: o texto cai no campo editável do Inbox; a imagem e o áudio entram na fila de anexos, com prévia, e você revisa antes de enviar.")}
+            {t("Respostas rápidas: o texto cai no campo editável do Inbox; a imagem, o áudio e o vídeo entram na fila de anexos, com prévia, e você revisa antes de enviar.")}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={onSubmit} className="space-y-4">
@@ -348,9 +387,12 @@ export function TemplateFormDialog({ open, onOpenChange, canShare, template }: P
                   variant={tipo === opcao ? "default" : "ghost"}
                   size="sm"
                   className={`rounded-full px-4 font-medium ${tipo === opcao ? "shadow-xs" : "hover:bg-muted/50"}`}
-                  onClick={() => setTipo(opcao)}
+                  onClick={() => {
+                    setTipo(opcao);
+                    setArquivo(null);
+                  }}
                 >
-                  {opcao === "texto" ? t("Texto") : t("Áudio")}
+                  {opcao === "texto" ? t("Texto") : opcao === "audio" ? t("Áudio") : t("Vídeo")}
                 </Button>
               ))}
             </div>
@@ -387,15 +429,49 @@ export function TemplateFormDialog({ open, onOpenChange, canShare, template }: P
                 {t('Para não depender do dado, ponha um texto de reserva: {{primeiro_nome|"aluno"}}.')}
               </p>
             </div>
+          ) : tipo === "video" ? (
+            <div className="space-y-2">
+              <Label htmlFor="tpl-video">{t("Arquivo de vídeo")}</Label>
+              <Input
+                id="tpl-video"
+                type="file"
+                accept=".mp4,.mov,.3gp,video/mp4,video/quicktime,video/3gpp"
+                onChange={(e) => escolherVideo(e.target.files)}
+                required={!videoAtual}
+              />
+              {videoAtual && !arquivo && (
+                <video
+                  controls
+                  preload="none"
+                  src={urlDaGravada(videoAtual)}
+                  className="max-h-48 w-full rounded-xl border border-border/60"
+                  aria-label={t("Vídeo da resposta rápida")}
+                />
+              )}
+              <p className="text-xs text-muted-foreground">
+                {videoAtual && !arquivo
+                  ? t("Vídeo atual mantido. Escolha outro arquivo para substituir.")
+                  : t("MP4, MOV (iPhone) ou 3GP, até 16 MB. O vídeo sai direto na conversa, sem espera.")}
+              </p>
+              <Label htmlFor="tpl-video-legenda">{t("Legenda (opcional)")}</Label>
+              <Textarea
+                id="tpl-video-legenda"
+                value={body}
+                onChange={(e) => setBody(e.target.value)}
+                maxLength={1024}
+                rows={3}
+              />
+            </div>
           ) : (
             <div className="space-y-2">
-              <Label htmlFor="tpl-audio">{t("Arquivo de áudio")}</Label>
+              <GravadorDeAudioDaResposta arquivo={arquivo} onGravado={setArquivo} />
+              <Label htmlFor="tpl-audio">{t("Ou escolher um arquivo de áudio")}</Label>
               <Input
                 id="tpl-audio"
                 type="file"
                 accept=".ogg,.opus,.mp3,.aac,.amr,.wav"
                 onChange={(e) => escolherAudio(e.target.files)}
-                required={!audioAtual}
+                required={!audioAtual && !arquivo}
               />
               {/* A prévia do áudio ATUAL sai da mesma rota das imagens (por
                   posição): é o arquivo que o recurso já tem em `midias`. */}

@@ -15,7 +15,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { ArrowRight, CaretDown, CaretRight, MagnifyingGlass } from "@/lib/ui/icons";
 import { useAuth } from "@/hooks/auth/AuthProvider";
-import { useBlocoRecolhivel } from "@/hooks/inbox/useBlocoRecolhivel";
 import { useClaimConversation } from "@/hooks/inbox/useClaimConversation";
 import { useReleaseConversation } from "@/hooks/inbox/useReleaseConversation";
 import {
@@ -51,7 +50,6 @@ interface Props {
   onAbrirConversa?: (id: string) => void;
 }
 
-const CHAVE_RECOLHIDO = "deskcomm:inbox:acoes-da-conversa:recolhido";
 
 /**
  * AS AÇÕES DA CONVERSA, FORA DO CABEÇALHO.
@@ -81,7 +79,8 @@ export function AcoesDaConversa({
   const [confirmFecharOpen, setConfirmFecharOpen] = useState(false);
   const [confirmArquivarOpen, setConfirmArquivarOpen] = useState(false);
   const [confirmPessoalOpen, setConfirmPessoalOpen] = useState(false);
-  const [recolhido, gravarRecolhido] = useBlocoRecolhivel(CHAVE_RECOLHIDO, false);
+  // Sempre nasce recolhido: abrir uma conversa começa fechado, sem lembrar a escolha anterior.
+  const [recolhido, gravarRecolhido] = useState(true);
 
   const c = conversation.contacts ?? null;
   const displayName = rotuloParaAEquipe(c, t);

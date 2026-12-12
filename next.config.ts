@@ -84,6 +84,13 @@ const nextConfig: NextConfig = {
   typedRoutes: true,
   experimental: {
     optimizePackageImports: ["@phosphor-icons/react", "lucide-react", "date-fns"],
+    // O proxy.ts bufferiza o corpo de TODA requisição e, acima de 10 MB (o padrão
+    // do Next), CORTA o corpo em silêncio: a rota recebe um multipart quebrado e
+    // responde "Campo 'file' (multipart) obrigatório." — foi o que aconteceu com
+    // um vídeo MOV de ~12 MB nas respostas rápidas, cujo teto declarado é 16 MB.
+    // 20 MB cobre o maior teto de mídia de resposta rápida/veículo (16 MB) mais a
+    // folga do multipart, sem abrir o buffer do proxy muito além disso.
+    proxyClientMaxBodySize: "20mb",
   },
   images: {
     // O app não usa next/image de fato (só <img> raw); desligar o otimizador
