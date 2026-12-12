@@ -22,6 +22,14 @@ import {
   type Vistoria,
 } from "@/lib/pdv/laudo-vistoria";
 import {
+  conferirIdentificacao,
+  confirmarVistoriaDeEntrada,
+  identificacaoConferida,
+  laudoTemItens,
+  vistoriaDeEntradaVencida,
+  DIAS_DE_VALIDADE_DA_VISTORIA_DE_ENTRADA,
+} from "@/lib/pdv/vistoria-de-entrada";
+import {
   COMBUSTIVEIS,
   ITENS_DA_ENTREGA,
   type ItemDaEntrega,
@@ -513,6 +521,75 @@ function EditorDoTermoDeRecebimento({
           />
         </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * O carro já foi vistoriado quando entrou: o vendedor confirma em um clique e
+ * só corrige o que mudou. Nunca copia sozinho (a confirmação é o clique) e a
+ * identificação com o documento é uma declaração à parte, feita na hora.
+ */
+function ConfirmarVistoriaDeEntrada({
+  entrada,
+  laudo,
+  km,
+  hoje,
+  mudar,
+}: {
+  entrada: Vistoria;
+  laudo: Vistoria;
+  km?: number | null;
+  hoje: string;
+  mudar: (v: Vistoria) => void;
+}) {
+  const confirmada = Boolean(laudo.confirmada_da_entrada);
+  const vencida = vistoriaDeEntradaVencida(entrada, hoje);
+  const dataBR = (iso?: string) => (iso ? iso.split("-").reverse().join("/") : "sem data");
+  if (!confirmada && laudoTemItens(laudo)) return null;
+  return (
+    <div className="space-y-2 rounded-lg border bg-muted/20 p-3 text-xs" data-testid="pdv-vistoria-entrada">
+      {confirmada ? (
+        <>
+          <p>
+            Vistoria confirmada com base na de entrada ({dataBR(laudo.confirmada_da_entrada)}). Mudou
+            algo no carro? Corrija só os itens abaixo.
+          </p>
+          <label className="flex items-start gap-2">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={identificacaoConferida(laudo)}
+              onChange={(e) => mudar(conferirIdentificacao(laudo, e.target.checked))}
+              data-testid="pdv-vistoria-documentos"
+            />
+            <span>
+              Conferi placa, chassi, motor e Renavam com o documento, e não há sinal de remarcação
+            </span>
+          </label>
+        </>
+      ) : (
+        <>
+          <p>
+            Este carro foi vistoriado na entrada em {dataBR(entrada.data)}. Se está igual, confirme
+            e corrija só o que mudou.
+          </p>
+          {vencida ? (
+            <p role="alert" className="text-destructive" data-testid="pdv-vistoria-entrada-vencida">
+              A vistoria de entrada tem mais de {DIAS_DE_VALIDADE_DA_VISTORIA_DE_ENTRADA} dias (ou
+              sem data). Confira o carro e revise os itens depois de copiar.
+            </p>
+          ) : null}
+          <button
+            type="button"
+            className="rounded-full border px-3 py-1 hover:bg-accent-soft"
+            onClick={() => mudar(confirmarVistoriaDeEntrada(entrada, { hoje, km, atual: laudo }))}
+            data-testid="pdv-vistoria-confirmar"
+          >
+            {vencida ? "Copiar a vistoria de entrada e revisar" : "Confirmar vistoria, igual à de entrada"}
+          </button>
+        </>
+      )}
     </div>
   );
 }
@@ -1029,10 +1106,18 @@ export function EditorDoContrato({
   onSalvarPadrao,
   mostrarTitulo = true,
   recebimentoNaTroca = false,
+  vistoriaDeEntrada,
+  kmDoVeiculo,
+  hoje,
 }: {
   contrato?: DadosDoContrato | null;
   mostrarTitulo?: boolean;
   recebimentoNaTroca?: boolean;
+  /** Vistoria feita quando o carro entrou (cadastro do estoque); base do laudo da venda. */
+  vistoriaDeEntrada?: Vistoria | null;
+  kmDoVeiculo?: number | null;
+  /** AAAA-MM-DD; só os testes informam. */
+  hoje?: string;
   pagamentos: PagamentoDaNegociacao[];
   onChange: (v: DadosDoContrato, p: PagamentoDaNegociacao[]) => void;
   /** Sem requisitos (ex.: compra), só os campos fixos levam asterisco. */
@@ -1434,6 +1519,15 @@ export function EditorDoContrato({
           </div>
         </details>
 
+        {venda && usaLaudoDeVistoria(c) && vistoriaDeEntrada ? (
+          <ConfirmarVistoriaDeEntrada
+            entrada={vistoriaDeEntrada}
+            laudo={c.vistoria ?? {}}
+            km={kmDoVeiculo}
+            hoje={hoje ?? new Date().toLocaleDateString("sv-SE")}
+            mudar={(vistoria) => mudar({ vistoria })}
+          />
+        ) : null}
         {venda && usaLaudoDeVistoria(c) ? (
           <EditorDaVistoria
             valor={c.vistoria ?? {}}
