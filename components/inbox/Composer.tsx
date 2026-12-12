@@ -18,6 +18,7 @@ import { AudioRecorder } from "@/components/inbox/composer/AudioRecorder";
 import { ReplyReviewPanel } from "@/components/inbox/composer/ReplyReviewPanel";
 import { DraftReplyButton } from "@/components/inbox/composer/DraftReplyButton";
 import { EmojiButton } from "@/components/inbox/composer/EmojiButton";
+import { EtapaChip } from "@/components/inbox/EtapaChip";
 import { anexoLevaLegenda, indiceDaLegenda } from "@/components/inbox/media/legenda-do-anexo";
 import {
   MentionMenu,
@@ -852,7 +853,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
             </p>
           </div>
         )}
-        <div className="mb-1.5 flex gap-1">
+        <div className="mb-1.5 flex min-w-0 items-center gap-1">
           <button
             type="button"
             onClick={() => setMode("reply")}
@@ -877,6 +878,15 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
           >
             {t("Nota interna")}
           </button>
+          {/* A ETAPA DO NEGÓCIO: mover o lead sem sair da resposta. Fica na linha
+              das abas, à direita, para não ganhar altura. Some sozinha quando não
+              há UM negócio aberto (ou o papel não alcança); o nome da etapa
+              encolhe com reticências quando falta largura (390px). */}
+          {mode === "reply" && (
+            <div className="ml-auto flex min-w-0">
+              <EtapaChip contactId={currentContactId} />
+            </div>
+          )}
         </div>
         {/*
           A FAIXA DA CITAÇÃO — o que o atendente escolheu responder.

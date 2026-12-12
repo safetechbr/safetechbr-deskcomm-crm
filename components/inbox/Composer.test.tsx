@@ -58,6 +58,10 @@ const { sendMutate, noteMutate, toastWarning } = vi.hoisted(() => ({
 
 let idioma: "pt_BR" | "es" = "pt_BR";
 
+// O chip de etapa tem testes próprios (EtapaChip.test.tsx) e exige o AuthProvider,
+// que este arquivo não monta: aqui se testa o compositor, não o chip.
+vi.mock("@/components/inbox/EtapaChip", () => ({ EtapaChip: () => null }));
+
 vi.mock("@/hooks/i18n/useT", () => ({
   useT: () => fazTradutor(idioma),
 }));

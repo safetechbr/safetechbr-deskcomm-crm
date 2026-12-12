@@ -94,3 +94,61 @@ describe("atalho de teclado 'e' — fechar conversa", () => {
     expect(fechou).toHaveBeenCalledWith("c1");
   });
 });
+
+describe("atalho de teclado 'm' — mover etapa do funil", () => {
+  it("apertar 'm' chama onMoverEtapa", async () => {
+    const user = userEvent.setup();
+    const onMoverEtapa = vi.fn();
+    renderAtalhos({ onMoverEtapa });
+
+    await user.keyboard("m");
+
+    expect(onMoverEtapa).toHaveBeenCalledTimes(1);
+  });
+
+  it("digitando num campo de texto, 'm' escreve a letra e não abre nada", async () => {
+    const user = userEvent.setup();
+    const onMoverEtapa = vi.fn();
+    render(
+      <>
+        <InboxKeyboardShortcuts
+          visibleIds={["c1"]}
+          selectedId="c1"
+          onSelect={vi.fn()}
+          onFocusReply={vi.fn()}
+          onClaim={vi.fn()}
+          onClose={vi.fn()}
+          onToggleHelp={vi.fn()}
+          onMoverEtapa={onMoverEtapa}
+        />
+        <textarea aria-label="Mensagem" />
+      </>,
+    );
+
+    const campo = screen.getByLabelText("Mensagem") as HTMLTextAreaElement;
+    await user.click(campo);
+    await user.keyboard("mesa");
+
+    expect(campo.value).toBe("mesa");
+    expect(onMoverEtapa).not.toHaveBeenCalled();
+  });
+
+  it("sem a prop onMoverEtapa, 'm' não faz nada", async () => {
+    const user = userEvent.setup();
+    renderAtalhos();
+
+    await user.keyboard("m");
+
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("com os atalhos desligados, 'm' não chama onMoverEtapa", async () => {
+    const user = userEvent.setup();
+    const onMoverEtapa = vi.fn();
+    renderAtalhos({ onMoverEtapa, enabled: false });
+
+    await user.keyboard("m");
+
+    expect(onMoverEtapa).not.toHaveBeenCalled();
+  });
+});

@@ -20,6 +20,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const sendMock = vi.fn();
 const createNoteMock = vi.fn();
 
+// O chip de etapa tem testes próprios (components/inbox/EtapaChip.test.tsx) e exige o
+// AuthProvider, que este arquivo não monta: aqui se testa outra coisa.
+vi.mock("@/components/inbox/EtapaChip", () => ({ EtapaChip: () => null }));
+
 vi.mock("@/hooks/inbox/useSendMessage", () => ({
   useSendMessage: () => ({ mutate: sendMock, isPending: false }),
 }));

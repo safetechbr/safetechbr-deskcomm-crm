@@ -1181,6 +1181,7 @@ jobs:
         inbox-quem-manda.spec.ts
         inbox-tempo-real.spec.ts
         inbox-rotulo-de-origem.spec.ts
+        inbox-mover-etapa-no-compositor.spec.ts
         troca-de-organizacao-tem-volta.spec.ts
         organizacoes-criacao-convite-e-cache.spec.ts
         inbox-abas-espelham-o-comando.spec.ts

@@ -38,6 +38,7 @@ import { RetentionNotice } from "./RetentionNotice";
 import { CRMSidePanel } from "./CRMSidePanel";
 import type { Message as ConversationMensagem } from "@/lib/types/messaging";
 import { InboxKeyboardShortcuts } from "./InboxKeyboardShortcuts";
+import { PaletaDeEtapas } from "./PaletaDeEtapas";
 
 import { ShortcutsHelpDialog } from "./ShortcutsHelpDialog";
 import { EncaminharDialog } from "./EncaminharDialog";
@@ -389,6 +390,7 @@ export function InboxLayout({
   const ultimoIdNaUrl = useRef(idNaUrl);
   const [visibleIds, setVisibleIds] = useState<string[]>([]);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [paletaDeEtapasOpen, setPaletaDeEtapasOpen] = useState(false);
   /**
    * O PAINEL DO CONTATO RECOLHIDO (issue #3004).
    *
@@ -1305,8 +1307,19 @@ export function InboxLayout({
               onClaim={supportReadonly ? () => {} : handleClaim}
               onClose={supportReadonly ? () => {} : handleClose}
               onToggleHelp={() => setHelpOpen((v) => !v)}
+              onMoverEtapa={
+                supportReadonly || !selectedConversation
+                  ? undefined
+                  : () => setPaletaDeEtapasOpen(true)
+              }
+              enabled={!paletaDeEtapasOpen}
             />
           )}
+          <PaletaDeEtapas
+            contactId={selectedConversation?.contact_id}
+            open={paletaDeEtapasOpen && !supportReadonly}
+            onOpenChange={setPaletaDeEtapasOpen}
+          />
           <ShortcutsHelpDialog open={helpOpen} onOpenChange={setHelpOpen} />
           <EncaminharDialog
             open={encaminhando !== null}

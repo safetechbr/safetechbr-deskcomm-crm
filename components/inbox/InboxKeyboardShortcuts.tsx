@@ -22,6 +22,8 @@ interface Props {
   onClaim: () => void;
   onClose: () => void;
   onToggleHelp: () => void;
+  /** `m`: abre a paleta de etapas do funil. Sem a prop, o atalho não existe. */
+  onMoverEtapa?: () => void;
   enabled?: boolean;
 }
 
@@ -33,6 +35,7 @@ export function InboxKeyboardShortcuts({
   onClaim,
   onClose,
   onToggleHelp,
+  onMoverEtapa,
   enabled = true,
 }: Props) {
   const t = useT();
@@ -67,6 +70,11 @@ export function InboxKeyboardShortcuts({
     "e",
     () => setConfirmFecharOpen(true),
     { enabled: ativo, preventDefault: true },
+  );
+  useHotkeys(
+    "m",
+    () => onMoverEtapa?.(),
+    { enabled: ativo && Boolean(onMoverEtapa), preventDefault: true },
   );
   useHotkeys("shift+/", () => onToggleHelp(), { enabled: ativo, preventDefault: true });
 
