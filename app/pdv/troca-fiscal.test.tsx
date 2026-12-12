@@ -73,3 +73,11 @@ it("sugere veículos da FIPE na troca e permite cadastro manual", async () => {
   expect(modelo).toHaveValue("Modelo fora do catálogo");
   expect(opcoes(modelo)).toHaveLength(0);
 });
+
+it("permite registrar a vistoria de entrada do carro da troca", async () => {
+  const { form } = await abrirTroca();
+  fireEvent.click(form.getByRole("button", { name: /Registrar vistoria/ }));
+  fireEvent.click(form.getByRole("button", { name: /Marcar tudo como Bom/ }));
+  expect(form.getByRole("button", { name: /Limpar vistoria/ })).toBeInTheDocument();
+  expect(form.getAllByDisplayValue("Bom").length).toBeGreaterThanOrEqual(14);
+});
