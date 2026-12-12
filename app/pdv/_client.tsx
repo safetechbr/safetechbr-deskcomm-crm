@@ -2743,6 +2743,8 @@ export function PdvClient({
         faltando={chavesDoQueFalta(oQueFalta)}
         mostrarTitulo={!contratoEmColuna}
         recebimentoNaTroca
+        vistoriaDeEntrada={estoque.find((v) => v.id === r.veiculo_id)?.vistoria_entrada}
+        kmDoVeiculo={r.veiculo?.km}
         onSalvarPadrao={
           podeSalvarPadrao && !travado
             ? async (c) => {

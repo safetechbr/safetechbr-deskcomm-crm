@@ -409,6 +409,9 @@ function LaudoDeVistoria({
             v.comprador_acompanhou == null ? null : simNao(v.comprador_acompanhou),
           ],
           ["Quilometragem conferida", v.km == null ? null : `${km(v.km)} km`],
+          ...(v.confirmada_da_entrada
+            ? ([["Base da vistoria", `Confirmada com base na vistoria de entrada de ${data(v.confirmada_da_entrada)}`]] as [string, string][])
+            : []),
         ]}
       />
       <View wrap={false}>

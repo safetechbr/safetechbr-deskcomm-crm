@@ -58,6 +58,8 @@ const situacaoDoItem = z
 export const vistoriaSchema = z
   .object({
     data: z.iso.date().optional(),
+    /** Data da vistoria de entrada de que este laudo partiu (confirmada pelo vendedor). */
+    confirmada_da_entrada: z.iso.date().optional(),
     hora: z.string().trim().max(5).default(""),
     /** Em branco, assina o representante da loja. */
     vistoriador: texto,
