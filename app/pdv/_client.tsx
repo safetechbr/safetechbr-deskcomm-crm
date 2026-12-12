@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { EditorDoContrato, EditorRegularizacao } from "@/components/pdv/dados-do-contrato";
+import { VistoriaDeEntrada } from "@/components/veiculos/vistoria-de-entrada";
 import { novoContrato, type DadosDoContrato } from "@/lib/pdv/modelo-contrato";
 import {
   faltandoParaConcluir,
@@ -525,6 +526,13 @@ function FichaDoVeiculo<V extends VeiculoDaNegociacao | TrocaDaNegociacao>({
         <EditorRegularizacao
           valor={v.regularizacao ?? []}
           onChange={(valor) => set("regularizacao", valor)}
+        />
+      </div>
+      <div className="col-span-2" data-campo={c("vistoria_entrada")}>
+        <VistoriaDeEntrada
+          valor={v.vistoria_entrada}
+          onChange={(valor) => set("vistoria_entrada", valor)}
+          km={v.km}
         />
       </div>
       <Campo
