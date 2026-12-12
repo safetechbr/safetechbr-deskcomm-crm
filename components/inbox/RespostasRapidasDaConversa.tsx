@@ -151,9 +151,10 @@ function Corpo({ conversation }: { conversation: ConversationWithContact }) {
   const [fase, setFase] = useState<Fase>({ tipo: "parado" });
   const cancelou = useRef(false);
 
+  const c = conversation.contacts;
   const contato = {
-    name: conversation.contacts?.name ?? null,
-    displayName: conversation.contacts?.display_name ?? null,
+    name: c ? c.name : null,
+    displayName: c ? c.display_name : null,
   };
 
   const respostas = useMemo(() => {
@@ -267,7 +268,7 @@ function Corpo({ conversation }: { conversation: ConversationWithContact }) {
         <div className="rounded-md border border-border bg-muted/40 p-2" data-testid="respostas-rapidas-previa">
           <div className="text-xs font-semibold">{escolhida.title}</div>
           {escolhida.body && (
-            <p className="mt-1 line-clamp-4 whitespace-pre-wrap text-xs text-muted-foreground">
+            <p className="mt-1 line-clamp-4 whitespace-pre-wrap wrap-anywhere text-xs text-muted-foreground">
               {escolhida.body}
             </p>
           )}

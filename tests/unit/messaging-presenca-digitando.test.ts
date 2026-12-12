@@ -120,7 +120,7 @@ describe("sinalizarDigitando", () => {
     linha = null;
     await expect(
       sinalizarDigitando(supabaseDeTeste(), { organizationId: "org-1", conversationId: "sumiu" }),
-    ).resolves.toBeUndefined();
+    ).resolves.toBe("sem_conversa");
     expect(setPresence).not.toHaveBeenCalled();
   });
 
@@ -134,7 +134,7 @@ describe("sinalizarDigitando", () => {
     clienteDoTransporte = null;
     await expect(
       sinalizarDigitando(supabaseDeTeste(), { organizationId: "org-1", conversationId: "conv-1" }),
-    ).resolves.toBeUndefined();
+    ).resolves.toBe("enviado");
   });
 
   it("canal que não sabe sinalizar presença é no-op", async () => {
@@ -151,7 +151,7 @@ describe("sinalizarDigitando", () => {
     expect(getAdapter("zernio").signalTyping).toBeUndefined();
     await expect(
       sinalizarDigitando(supabaseDeTeste(), { organizationId: "org-1", conversationId: "conv-1" }),
-    ).resolves.toBeUndefined();
+    ).resolves.toBe("canal_sem_presenca");
     expect(setPresence).not.toHaveBeenCalled();
     expect(filtros.messages).toBeUndefined();
   });

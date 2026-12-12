@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { AcoesDaConversa } from "./AcoesDaConversa";
@@ -273,9 +273,13 @@ function montar(cenario: Cenario) {
     ...cenario.conversa,
   } as unknown as ConversationWithContact;
 
-  return render(
+  const r = render(
     <AcoesDaConversa conversation={conversa} onBuscar={cenario.comBusca ? () => {} : undefined} />,
   );
+  // O bloco nasce recolhido; o teste o abre, como o atendente faria.
+  const alternar = screen.getByTestId("acoes-da-conversa-alternar");
+  if (alternar.getAttribute("aria-expanded") === "false") fireEvent.click(alternar);
+  return r;
 }
 
 /** O bloco de ações — ancorado por rótulo, nunca por índice fixo (contrato da catraca). */
