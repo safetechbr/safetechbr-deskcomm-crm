@@ -18,6 +18,7 @@ const BINDINGS: { keys: string; description: string }[] = [
   { keys: "Shift + Enter", description: "Quebrar linha sem enviar" },
   { keys: "a", description: "Assumir conversa" },
   { keys: "e", description: "Fechar conversa" },
+  { keys: "m", description: "Mover etapa do funil" },
   { keys: "?", description: "Mostrar atalhos" },
 ];
 

@@ -18,6 +18,7 @@ import { AudioRecorder } from "@/components/inbox/composer/AudioRecorder";
 import { ReplyReviewPanel } from "@/components/inbox/composer/ReplyReviewPanel";
 import { DraftReplyButton } from "@/components/inbox/composer/DraftReplyButton";
 import { EmojiButton } from "@/components/inbox/composer/EmojiButton";
+import { EtapaChip } from "@/components/inbox/EtapaChip";
 import { anexoLevaLegenda, indiceDaLegenda } from "@/components/inbox/media/legenda-do-anexo";
 import {
   MentionMenu,
@@ -929,6 +930,10 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
             usuarioId={usuarioId}
           />
         )}
+        {/* A ETAPA DO NEGÓCIO: mover o lead sem sair da resposta. Some sozinha
+            quando não há UM negócio aberto (ou o papel não alcança). Em linha
+            própria, e não ao lado do enviar, para não estourar a largura a 390px. */}
+        {mode === "reply" && <EtapaChip contactId={currentContactId} />}
         <div className="flex items-end gap-2">
           {/* O "+" existe nos DOIS modos desde a F3 da #1863: em "Nota interna"
               ele abre o mesmo menu, com as DUAS primeiras opções — foto/vídeo e

@@ -4104,3 +4104,30 @@ Capturas versionadas das entregas recentes, uma linha por fluxo:
 - Login simplificado: `evidence/login-simplificado/login.jpg`
 - Nacionalidade com busca e sugestão: `evidence/nacionalidade-com-busca/sugestao-brasileiro.png`
 - Reserva de veículo pelo responsável e liberação: `evidence/reserva-de-veiculo/reserva-do-responsavel.jpg` · `evidence/reserva-de-veiculo/reserva-liberada.jpg`
+
+## J58 — Mover a etapa do funil sem sair da conversa `[P1]` (2026-12-11)
+
+**Por que existe:** em 25/11/2026 o seletor de etapa saiu do painel lateral do Inbox
+(`e703fe04b`), e desde então quem atende não tinha NENHUM jeito de mudar a etapa do
+lead sem sair para o quadro do funil. O chip acima da caixa de resposta e a tecla
+`m` são o único caminho. Spec e plano:
+`docs/superpowers/specs/2026-12-11-inbox-etapa-no-compositor-design.md`.
+
+Spec: `tests/e2e/inbox-mover-etapa-no-compositor.spec.ts` (seed próprio: um contato
+com 1 negócio aberto, um com 2, um sem nenhum). Evidência:
+`evidence/inbox-mover-etapa-no-compositor/`. O banco é a testemunha: cada movimento
+é conferido em `crm_leads.stage_id`, não só na tela.
+
+| # | Caso | Prova |
+|---|---|---|
+| 1 | Um negócio aberto: o chip mostra a etapa, a lista marca a atual, escolher move | `1-chip-fechado`, `2-chip-lista-aberta`, `3-chip-depois-de-mover` |
+| 2 | `m` abre a paleta; trecho do nome + Enter move; dentro da caixa de resposta, `m` é só a letra | `4-paleta-aberta`, `5-paleta-filtrada` |
+| 3 | Dois negócios abertos: sem chip; `m` diz "mova pelo funil" e não move nenhum | `6-dois-negocios` |
+| 4 | Nenhum negócio: sem chip; `m` diz que não há negócio aberto | — |
+| 5 | Etapa de perda: pede o motivo; cancelar deixa o banco como estava | `7-etapa-de-perda-pede-motivo` |
+| 6 | 390px: o chip cabe na tela e na coluna do compositor, alvo de toque ≥ 44px (`getBoundingClientRect`) | `8-chip-390px`, `9-chip-390px-lista` |
+
+**Não coberto:** o papel `viewer` (o chip some e a paleta não abre) está provado só
+por teste unitário (`EtapaChip.test.tsx`, `PaletaDeEtapas.test.tsx`), não pela tela.
+O transbordo geral a 390px que o `HANDOFF-harness-evolution` registra em outras
+telas não foi medido aqui: só o chip e a coluna do compositor.

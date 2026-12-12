@@ -36,6 +36,9 @@ const DICIONARIO: Record<string, { es: string }> = {
 
 let idioma: "pt_BR" | "es" = "pt_BR";
 
+// O chip de etapa tem testes próprios e exige o AuthProvider, que este arquivo não monta.
+vi.mock("@/components/inbox/EtapaChip", () => ({ EtapaChip: () => null }));
+
 vi.mock("@/hooks/i18n/useT", () => ({
   useT: () => ((texto: string) =>
     idioma === "pt_BR" ? texto : (DICIONARIO[texto]?.es ?? texto)) as Tradutor,

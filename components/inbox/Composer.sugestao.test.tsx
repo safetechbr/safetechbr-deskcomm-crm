@@ -35,6 +35,8 @@ const deps = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), toastSuccess: vi.f
 // botão de ícone escreve. O resto do caminho é real.
 vi.mock("@/lib/api/client", () => ({ apiClient: { get: deps.get, post: deps.post } }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (texto: string) => texto }));
+// O chip de etapa tem testes próprios e exige o AuthProvider, que este arquivo não monta.
+vi.mock("@/components/inbox/EtapaChip", () => ({ EtapaChip: () => null }));
 vi.mock("sonner", () => ({
   toast: { success: deps.toastSuccess, error: vi.fn(), warning: vi.fn() },
 }));

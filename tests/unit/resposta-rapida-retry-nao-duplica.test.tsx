@@ -23,6 +23,10 @@ const uploadMock = vi.fn(async ({ file }: { file: File }) => {
 });
 const sendMock = vi.fn((_v: unknown, opts?: { onSuccess?: () => void }) => opts?.onSuccess?.());
 
+// O chip de etapa tem testes próprios (components/inbox/EtapaChip.test.tsx) e exige o
+// AuthProvider, que este arquivo não monta: aqui se testa outra coisa.
+vi.mock("@/components/inbox/EtapaChip", () => ({ EtapaChip: () => null }));
+
 vi.mock("@/hooks/inbox/useUploadMedia", () => ({
   useUploadMedia: () => ({ mutateAsync: uploadMock, isPending: false }),
 }));
